@@ -36,11 +36,10 @@ def build_json_body(
     if refs:
         # Schema naming for reference images has churned, so send the common
         # field and let --param override for exotic models.
-        payload["input_image"] = base64.b64encode(refs[0].read_bytes()).decode("ascii")
+        encoded = [base64.b64encode(p.read_bytes()).decode("ascii") for p in refs]
+        payload["input_image"] = encoded[0]
         if len(refs) > 1:
-            payload["input_images"] = [
-                base64.b64encode(p.read_bytes()).decode("ascii") for p in refs
-            ]
+            payload["input_images"] = encoded
     if params:
         payload.update(params)
     return json.dumps(payload).encode("utf-8"), "application/json"

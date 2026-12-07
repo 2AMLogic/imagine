@@ -1,5 +1,6 @@
 """Cloudflare provider tests. Mocked urlopen + fixtures only; never a live call."""
 
+import base64
 import io
 import json
 import urllib.error
@@ -85,6 +86,63 @@ def test_json_model_still_sends_json(monkeypatch):
     req = seen["req"]
     assert req.get_header("Content-type") == "application/json"
     assert json.loads(req.data) == {"prompt": "x", "width": 8}
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _send_json(monkeypatch, refs, params=None):
+    seen = _capture(monkeypatch, FakeResp(b"img", "image/png"))
+    cloudflare.generate("@cf/example/json-model", "p", "tok", "acct", refs=refs, params=params)
+    req = seen["req"]
+    assert req.get_header("Content-type") == "application/json"
+    return json.loads(req.data)
+
+
+def test_json_body_without_refs_has_no_image_fields(monkeypatch):
+    assert _send_json(monkeypatch, []) == {"prompt": "p"}
+
+
+def test_json_body_with_one_ref_sends_only_singular_field(monkeypatch, tmp_path):
+    a = tmp_path / "a.png"
+    a.write_bytes(b"A")
+    assert _send_json(monkeypatch, [a]) == {"prompt": "p", "input_image": _b64(b"A")}
+
+
+def test_json_body_with_two_refs_sends_singular_then_array_in_order(monkeypatch, tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    assert _send_json(monkeypatch, [a, b]) == {
+        "prompt": "p", "input_image": _b64(b"A"), "input_images": [_b64(b"A"), _b64(b"B")]
+    }
+
+
+def test_json_body_reads_each_ref_once(monkeypatch, tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    reads: dict[str, int] = {}
+    real_read_bytes = Path.read_bytes
+
+    def counting_read_bytes(self):
+        reads[self.name] = reads.get(self.name, 0) + 1
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", counting_read_bytes)
+    payload = _send_json(monkeypatch, [a, b])
+    assert reads == {"a.png": 1, "b.png": 1}
+    assert payload["input_image"] == payload["input_images"][0] == _b64(b"A")
+
+
+def test_json_body_params_override_ref_fields(monkeypatch, tmp_path):
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    payload = _send_json(monkeypatch, [a, b],
+                         params={"input_image": "X", "input_images": ["Y"], "steps": 4})
+    assert payload == {"prompt": "p", "input_image": "X", "input_images": ["Y"], "steps": 4}
 
 
 def test_json_result_image_shape_decodes(monkeypatch):
