@@ -25,6 +25,12 @@ def make_target(tmp_path):
     return t
 
 
+def copy_source(tmp_path):
+    src = tmp_path / "src"
+    shutil.copytree(ROOT, src, ignore=shutil.ignore_patterns(".git", ".loom", ".venv", "node_modules"))
+    return src
+
+
 def test_metadata_and_sidecar(tmp_path):
     t = make_target(tmp_path)
     sh(ROOT / "install.sh", t)
@@ -82,9 +88,20 @@ def test_uninstall_removes_gitignore_it_created(tmp_path):
     assert not (t / ".gitignore").exists()
 
 
+def test_hidden_command_file_is_neither_copied_nor_recorded(tmp_path):
+    src = copy_source(tmp_path)
+    (src / "commands" / "imagine" / ".draft.md").write_text("# draft\n")
+    t = make_target(tmp_path)
+    assert ".draft" not in sh(src / "install.sh", "--dry-run", t).stdout
+    sh(src / "install.sh", t)
+    installed = t / ".claude" / "commands" / "imagine"
+    assert not (installed / ".draft.md").exists()
+    meta = json.loads((t / META).read_text())
+    assert meta["commands"] == sorted(p.stem for p in installed.iterdir())
+
+
 def test_source_not_git_checkout(tmp_path):
-    src = tmp_path / "src"
-    shutil.copytree(ROOT, src, ignore=shutil.ignore_patterns(".git", ".loom", ".venv", "node_modules"))
+    src = copy_source(tmp_path)
     t = make_target(tmp_path)
     sh(src / "install.sh", t)
     assert json.loads((t / META).read_text())["commit"] == "unknown"

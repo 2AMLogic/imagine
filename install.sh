@@ -42,8 +42,10 @@ run() { if [[ $DRY_RUN -eq 1 ]]; then echo "would: $*"; else "$@"; fi; }
 
 run mkdir -p "$TARGET/.claude/skills/imagine" "$TARGET/.claude/commands/imagine"
 run cp "$SOURCE_DIR/skills/imagine/SKILL.md" "$TARGET/.claude/skills/imagine/SKILL.md"
+commands=()
 for cmd in "$SOURCE_DIR"/commands/imagine/*.md; do
   run cp "$cmd" "$TARGET/.claude/commands/imagine/$(basename "$cmd")"
+  commands+=("$cmd")
 done
 
 # Installer contract (rjwalters/repo INSTALLER-CONTRACT.md C5/C6): tracked
@@ -56,7 +58,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "would: write $TARGET/$SIDECAR_REL"
   echo "would: add $SIDECAR_REL to $TARGET/.gitignore"
 else
-  python3 - "$SOURCE_DIR" "$TARGET" "$META_REL" "$SIDECAR_REL" <<'PY'
+  python3 - "$SOURCE_DIR" "$TARGET" "$META_REL" "$SIDECAR_REL" ${commands[@]+"${commands[@]}"} <<'PY'
 import datetime, json, pathlib, subprocess, sys
 source, target = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 meta_rel, sidecar_rel = sys.argv[3], sys.argv[4]
@@ -69,7 +71,7 @@ meta = {
     "version": (source / "VERSION").read_text().strip(),
     "commit": commit,
     "layout_version": 1,
-    "commands": sorted(p.stem for p in (source / "commands" / "imagine").glob("*.md")),
+    "commands": sorted(pathlib.Path(p).stem for p in sys.argv[5:]),
 }
 (target / meta_rel).write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
 sidecar = {
