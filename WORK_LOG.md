@@ -4,6 +4,21 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ### 2026-12-07
 
+- **PR #79**: docs: drop the hand-pinned status snapshot from ROADMAP.md
+- **PR #78**: refactor: encode each Cloudflare JSON reference once
+- **PR #76**: fix: record only the copied command files in install metadata
+- **PR #72**: perf: stream SHA-256 digests in imagine fit without whole-file reads
+- **PR #71**: refactor: share one sidecar path rule and writer for gen, edit, fit
+- **PR #67**: refactor: gen/edit now reuse doctor's Gemini missing-key hint
+- **Issue #75** (closed): Encode each Cloudflare JSON reference once
+- **Issue #74** (closed): Derive installer command metadata from the copy list
+- **Issue #70** (closed): Stream SHA-256 hashing for imagine fit
+- **Issue #69** (closed): Share one sidecar path rule and JSON writer across gen, edit and fit
+- **Issue #66** (closed): Deduplicate the Gemini credentials-missing hint: doctor and gen/edit each keep their own copy
+- **Issue #65** (closed): Remove the hand-pinned status snapshot from ROADMAP.md: WORK_LOG.md and WORK_PLAN.md already carry it
+- **Issue #64** (closed): Exercise gen/edit test cases through the CLI parser
+- **Issue #47** (closed): ROADMAP.md 'Where it stands' is stale: says all three files 'say 0.1.0' after #28 removed two of the literals
+- **Issue #28** (closed): Collapse the three hand-maintained version literals to one source of truth
 - **PR #68**: test: run gen and edit cases through the CLI argument parser
 - **PR #34**: build: derive version from VERSION instead of duplicated literals
 
