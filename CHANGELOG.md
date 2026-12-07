@@ -65,6 +65,12 @@
   single account and name `--cf-account <name>` / `IMAGINE_CF_ACCOUNT=<name>`,
   instead of only listing the accounts found. Both surfaces now format one
   helper, so the two copies cannot drift apart again.
+- **Behaviour change:** `gen` / `edit` on a Gemini model without a key now exit
+  with `imagine: Gemini credentials not found; set GEMINI_API_KEY (env or
+  ~/.config/imagine/env); create at https://aistudio.google.com/apikey` instead
+  of `GEMINI_API_KEY not found (…) — create one at …`. The guidance is the same
+  one `doctor` prints (whose output is unchanged); both surfaces now format one
+  helper, so the two copies cannot drift apart.
 
 ## 0.1.0 — 2026-07-28
 

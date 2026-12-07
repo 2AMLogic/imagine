@@ -27,6 +27,10 @@ def _cf_line(out):
     return next(line for line in out.splitlines() if line.startswith("cloudflare"))
 
 
+def _gemini_line(out):
+    return next(line for line in out.splitlines() if line.startswith("gemini"))
+
+
 def test_doctor_needs_account(monkeypatch, tmp_path, capsys):
     store = _isolate(monkeypatch, tmp_path)
     _add_account(store, "2amlogic")
@@ -100,3 +104,17 @@ def test_doctor_and_gen_share_one_hint(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as excinfo:
         cli._generate(_gen_args(), "tiny red dot", [])
     assert str(excinfo.value) == f"imagine: Cloudflare credentials not found; {hint}"
+
+
+def test_doctor_and_gen_share_one_gemini_hint(monkeypatch, tmp_path, capsys):
+    """The two surfaces format one helper result; they cannot drift apart."""
+    _isolate(monkeypatch, tmp_path)
+    status, hint = cli._gemini_missing()
+    assert status == "MISSING"
+    assert "GEMINI_API_KEY" in hint and "~/.config/imagine/env" in hint
+    assert "https://aistudio.google.com/apikey" in hint
+    cli.cmd_doctor(argparse.Namespace(cf_account=None))
+    assert _gemini_line(capsys.readouterr().out) == f"gemini      {status}  {hint}"
+    with pytest.raises(SystemExit) as excinfo:
+        cli._generate(_gen_args(model="nano-banana"), "tiny red dot", [])
+    assert str(excinfo.value) == f"imagine: Gemini credentials not found; {hint}"

@@ -108,6 +108,19 @@ def _cloudflare_missing(accounts: list[str]) -> tuple[str, str]:
     )
 
 
+def _gemini_missing() -> tuple[str, str]:
+    """Status label + guidance when the Gemini key does not resolve.
+
+    One source of truth for both surfaces that report it (`doctor` and the
+    `gen` / `edit` path), as `_cloudflare_missing` is for Cloudflare, so the
+    guidance cannot drift between them.
+    """
+    return "MISSING", (
+        "set GEMINI_API_KEY (env or ~/.config/imagine/env); "
+        "create at https://aistudio.google.com/apikey"
+    )
+
+
 def _applicability_notes(
     model: Model,
     args: argparse.Namespace,
@@ -158,10 +171,8 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
         if model.provider == "gemini":
             key = config.gemini_key()
             if not key:
-                raise SystemExit(
-                    "imagine: GEMINI_API_KEY not found (env or ~/.config/imagine/env) — "
-                    "create one at https://aistudio.google.com/apikey"
-                )
+                _, hint = _gemini_missing()
+                raise SystemExit(f"imagine: Gemini credentials not found; {hint}")
             batches.extend(gemini.generate(
                 model.model_id, prompt, key, refs=refs,
                 aspect_ratio=args.ar, image_size=image_size, retry=not args.no_retry,
@@ -236,8 +247,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     key = config.gemini_key()
     if not key:
-        print("gemini      MISSING  set GEMINI_API_KEY (env or ~/.config/imagine/env); "
-              "create at https://aistudio.google.com/apikey")
+        status, hint = _gemini_missing()
+        print(f"gemini      {status}  {hint}")
         failures += 1
     else:
         error = gemini.check(key, resolve("nano-banana").model_id)
