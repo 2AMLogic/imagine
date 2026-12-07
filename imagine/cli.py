@@ -77,6 +77,16 @@ def _actual_path(path: Path, fmt: str) -> Path:
     return path.with_suffix(ext) if path.suffix else path.with_name(path.name + ext)
 
 
+def _sidecar_path(image: Path) -> Path:
+    """The JSON sidecar paired with an image: foo.png -> foo.png.json."""
+    return image.with_suffix(image.suffix + ".json")
+
+
+def _write_sidecar(image: Path, record: dict) -> None:
+    """Write a provenance record next to an image; the one writer for gen, edit and fit."""
+    _sidecar_path(image).write_text(json.dumps(record, indent=2) + "\n")
+
+
 def _size_args(size: str | None) -> tuple[str | None, int | None, int | None]:
     """Split --size into (gemini imageSize, cloudflare width, height)."""
     if not size:
@@ -201,7 +211,7 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
             "sha256": hashlib.sha256(data).hexdigest(),
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        path.with_suffix(path.suffix + ".json").write_text(json.dumps(record, indent=2) + "\n")
+        _write_sidecar(path, record)
         records.append({"path": str(path), **record})
         if not args.json:
             print(path)
@@ -267,7 +277,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     source_sha256 = hashlib.sha256(src.read_bytes()).hexdigest()
     fit_image(src, dest, size=args.size, max_kb=args.max_kb, mode=args.mode)
     source_record = None
-    source_sidecar = src.with_suffix(src.suffix + ".json")
+    source_sidecar = _sidecar_path(src)
     if source_sidecar.is_file():
         try:
             meta = json.loads(source_sidecar.read_text())
@@ -287,7 +297,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "source_record": source_record,
     }
-    dest.with_suffix(dest.suffix + ".json").write_text(json.dumps(record, indent=2) + "\n")
+    _write_sidecar(dest, record)
     print(dest)
     return 0
 
