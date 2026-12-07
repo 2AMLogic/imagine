@@ -77,6 +77,16 @@ def _actual_path(path: Path, fmt: str) -> Path:
     return path.with_suffix(ext) if path.suffix else path.with_name(path.name + ext)
 
 
+def _sidecar_path(image: Path) -> Path:
+    """The JSON sidecar paired with an image: foo.png -> foo.png.json."""
+    return image.with_suffix(image.suffix + ".json")
+
+
+def _write_sidecar(image: Path, record: dict) -> None:
+    """Write a provenance record next to an image; the one writer for gen, edit and fit."""
+    _sidecar_path(image).write_text(json.dumps(record, indent=2) + "\n")
+
+
 def _size_args(size: str | None) -> tuple[str | None, int | None, int | None]:
     """Split --size into (gemini imageSize, cloudflare width, height)."""
     if not size:
@@ -105,6 +115,19 @@ def _cloudflare_missing(accounts: list[str]) -> tuple[str, str]:
     return "MISSING", (
         "add a Workers AI-scoped token file: ~/.cloudflare/<account>/workers-ai.env "
         "(CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID)"
+    )
+
+
+def _gemini_missing() -> tuple[str, str]:
+    """Status label + guidance when the Gemini key does not resolve.
+
+    One source of truth for both surfaces that report it (`doctor` and the
+    `gen` / `edit` path), as `_cloudflare_missing` is for Cloudflare, so the
+    guidance cannot drift between them.
+    """
+    return "MISSING", (
+        "set GEMINI_API_KEY (env or ~/.config/imagine/env); "
+        "create at https://aistudio.google.com/apikey"
     )
 
 
@@ -158,10 +181,8 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
         if model.provider == "gemini":
             key = config.gemini_key()
             if not key:
-                raise SystemExit(
-                    "imagine: GEMINI_API_KEY not found (env or ~/.config/imagine/env) — "
-                    "create one at https://aistudio.google.com/apikey"
-                )
+                _, hint = _gemini_missing()
+                raise SystemExit(f"imagine: Gemini credentials not found; {hint}")
             batches.extend(gemini.generate(
                 model.model_id, prompt, key, refs=refs,
                 aspect_ratio=args.ar, image_size=image_size, retry=not args.no_retry,
@@ -201,7 +222,7 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
             "sha256": hashlib.sha256(data).hexdigest(),
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        path.with_suffix(path.suffix + ".json").write_text(json.dumps(record, indent=2) + "\n")
+        _write_sidecar(path, record)
         records.append({"path": str(path), **record})
         if not args.json:
             print(path)
@@ -236,8 +257,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     key = config.gemini_key()
     if not key:
-        print("gemini      MISSING  set GEMINI_API_KEY (env or ~/.config/imagine/env); "
-              "create at https://aistudio.google.com/apikey")
+        status, hint = _gemini_missing()
+        print(f"gemini      {status}  {hint}")
         failures += 1
     else:
         error = gemini.check(key, resolve("nano-banana").model_id)
@@ -273,7 +294,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     source_sha256 = _file_sha256(src)
     fit_image(src, dest, size=args.size, max_kb=args.max_kb, mode=args.mode)
     source_record = None
-    source_sidecar = src.with_suffix(src.suffix + ".json")
+    source_sidecar = _sidecar_path(src)
     if source_sidecar.is_file():
         try:
             meta = json.loads(source_sidecar.read_text())
@@ -293,7 +314,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "source_record": source_record,
     }
-    dest.with_suffix(dest.suffix + ".json").write_text(json.dumps(record, indent=2) + "\n")
+    _write_sidecar(dest, record)
     print(dest)
     return 0
 

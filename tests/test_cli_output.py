@@ -366,6 +366,43 @@ def test_fit_in_place_alias_spelling_records_prefit_hash(fit_calls, fitted_png, 
     assert meta["sha256"] == hashlib.sha256(fitted_png).hexdigest()
 
 
+# --- one sidecar path rule and writer for gen, edit and fit (issue #69) ---
+
+
+@pytest.mark.parametrize("image,sidecar", [
+    ("a.png", "a.png.json"),
+    ("a.JPG", "a.JPG.json"),
+    ("noext", "noext.json"),
+    ("archive.tar.gz", "archive.tar.gz.json"),
+])
+def test_sidecar_path_appends_json_to_the_whole_image_name(image, sidecar):
+    assert cli._sidecar_path(Path(image)) == Path(sidecar)
+
+
+def test_fit_reads_the_sidecar_gen_wrote_under_corrected_extension(
+        fit_calls, monkeypatch, tmp_path, capsys):
+    """`gen -o wanted.png` returning JPEG writes wanted.jpg(.json); fit must find it."""
+    monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
+    monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [JPEG])
+    assert cli.main(["gen", "tiny red dot", "-o", str(tmp_path / "wanted.png")]) == 0
+    jpg = tmp_path / "wanted.jpg"
+    gen_record = json.loads((tmp_path / "wanted.jpg.json").read_text())
+    assert jpg.read_bytes() == JPEG and gen_record["format"] == "jpeg"
+
+    assert cli.main(["fit", str(jpg)]) == 0
+    dest = tmp_path / "wanted-fit.png"
+    fit_record = json.loads((tmp_path / "wanted-fit.png.json").read_text())
+    assert fit_record["source"] == str(jpg)
+    assert fit_record["source_record"] == {
+        k: gen_record[k] for k in ("prompt", "provider", "model", "alias")
+    }
+    assert fit_record["source_record"]["prompt"] == "tiny red dot"
+    assert capsys.readouterr().out.splitlines() == [str(jpg), str(dest)]
+    for name in ("wanted.jpg.json", "wanted-fit.png.json"):
+        text = (tmp_path / name).read_text()
+        assert text == json.dumps(json.loads(text), indent=2) + "\n"
+
+
 # --- fit streams file hashes (issue #70) ---
 
 
