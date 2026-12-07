@@ -4,8 +4,6 @@ Every case below is decided from `args` and `model.provider` before the
 provider call, so both providers are fully mocked — no credential, no network.
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from imagine import cli
@@ -17,17 +15,28 @@ AR_IS_GEMINI = "imagine: note: --ar is a Gemini option; use --size WxH for Cloud
 UNDOCUMENTED_AR = "imagine: note: '7:3' is not a documented aspect ratio; passing through"
 
 
-def _args(out, *, model="nano-banana", size=None, param=None, ar=None, n=1,
-          cf_account=None):
-    return SimpleNamespace(
-        model=model, ref=None, size=size, param=param, n=n, ar=ar,
-        out=out, json=False, cf_account=cf_account, no_retry=False,
-    )
+def _gen_argv(out, *, model=None, size=None, param=None, ar=None, n=None,
+              cf_account=None):
+    """`gen` command line naming only the options a case sets; the rest are parser defaults."""
+    argv = ["gen", "--out", str(out)]
+    if model is not None:
+        argv += ["--model", model]
+    if size is not None:
+        argv += ["--size", size]
+    for pair in param or []:
+        argv += ["--param", pair]
+    if ar is not None:
+        argv += ["--ar", ar]
+    if n is not None:
+        argv += ["--n", str(n)]
+    if cf_account is not None:
+        argv += ["--cf-account", cf_account]
+    return argv + ["tiny red dot"]
 
 
 @pytest.fixture
 def run(monkeypatch):
-    """Run `_generate` with both providers mocked; returns the exit code."""
+    """Run `gen` through the CLI parser, both providers mocked; returns the exit code."""
     def _run(out, **kwargs):
         monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
         monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
@@ -35,7 +44,7 @@ def run(monkeypatch):
             cli.config, "cloudflare_credentials", lambda acct: ("tok", "acct")
         )
         monkeypatch.setattr(cli.cf, "generate", lambda *a, **k: [PNG])
-        return cli._generate(_args(str(out), **kwargs), "tiny red dot", [])
+        return cli.main(_gen_argv(str(out), **kwargs))
     return _run
 
 
@@ -255,10 +264,7 @@ def test_missing_gemini_credential_still_exits(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.config, "gemini_key", lambda: "")
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(
-            _args(str(tmp_path / "out.png"), model="nano-banana", param=["steps=4"]),
-            "tiny red dot", [],
-        )
+        cli.main(_gen_argv(tmp_path / "out.png", model="nano-banana", param=["steps=4"]))
     assert "Gemini credentials not found" in str(excinfo.value)
     err = capsys.readouterr().err
     assert _notes(err) == [
@@ -272,10 +278,7 @@ def test_missing_cloudflare_credential_still_exits(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.config, "cloudflare_accounts", lambda: [])
     monkeypatch.setattr(cli.cf, "generate", lambda *a, **k: [PNG])
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(
-            _args(str(tmp_path / "out.png"), model="flux-schnell", ar="16:9"),
-            "tiny red dot", [],
-        )
+        cli.main(_gen_argv(tmp_path / "out.png", model="flux-schnell", ar="16:9"))
     assert "Cloudflare credentials not found" in str(excinfo.value)
 
 
@@ -284,11 +287,8 @@ def test_bad_param_raises_before_any_note(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(
-            _args(str(tmp_path / "out.png"), model="nano-banana",
-                  param=["steps"], size="1920x1080"),
-            "tiny red dot", [],
-        )
+        cli.main(_gen_argv(tmp_path / "out.png", model="nano-banana",
+                           param=["steps"], size="1920x1080"))
     assert "--param expects key=value" in str(excinfo.value)
     assert _notes(capsys.readouterr().err) == []
 
@@ -301,12 +301,9 @@ def test_edit_gets_the_same_notes(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     source = tmp_path / "in.png"
     source.write_bytes(PNG)
-    args = SimpleNamespace(
-        model="nano-banana", image=str(source), instruction="make it blue", ref=None,
-        size="1920x1080", param=None, n=1, ar=None, out=str(tmp_path / "out.png"),
-        json=False, cf_account=None, no_retry=False,
-    )
-    assert cli.cmd_edit(args) == 0
+    assert cli.main(["edit", str(source), "make it blue", "--model", "nano-banana",
+                     "--size", "1920x1080",
+                     "--out", str(tmp_path / "out.png")]) == 0
     assert _notes(capsys.readouterr().err) == [
         "imagine: note: --size WxH is a Cloudflare option; "
         "use --size 1K/2K/4K for Gemini models"
@@ -318,12 +315,9 @@ def test_edit_gets_the_cf_account_note(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     source = tmp_path / "in.png"
     source.write_bytes(PNG)
-    args = SimpleNamespace(
-        model="nano-banana", image=str(source), instruction="make it blue", ref=None,
-        size="1920x1080", param=None, n=1, ar=None, out=str(tmp_path / "out.png"),
-        json=False, cf_account="some-account", no_retry=False,
-    )
-    assert cli.cmd_edit(args) == 0
+    assert cli.main(["edit", str(source), "make it blue", "--model", "nano-banana",
+                     "--size", "1920x1080", "--cf-account", "some-account",
+                     "--out", str(tmp_path / "out.png")]) == 0
     assert _notes(capsys.readouterr().err) == [
         "imagine: note: --size WxH is a Cloudflare option; "
         "use --size 1K/2K/4K for Gemini models",

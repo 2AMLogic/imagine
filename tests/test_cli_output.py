@@ -1,5 +1,4 @@
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -11,21 +10,26 @@ WEBP = b"RIFF\x04\x00\x00\x00WEBPVP8 "
 JUNK = b"not an image"
 
 
-def _args(out, n=1, param=None, json_out=False, model="nano-banana", ar=None):
-    return SimpleNamespace(
-        model=model, ref=None, size=None, param=param, n=n, ar=ar,
-        out=out, json=json_out, cf_account=None, no_retry=False,
-    )
+def _gen_argv(out, *, n=None, param=None, json_out=False, ar=None):
+    """`gen` command line naming only the options a case sets; the rest are parser defaults."""
+    argv = ["gen", "--out", str(out)]
+    if n is not None:
+        argv += ["--n", str(n)]
+    for pair in param or []:
+        argv += ["--param", pair]
+    if ar is not None:
+        argv += ["--ar", ar]
+    if json_out:
+        argv += ["--json"]
+    return argv + ["tiny red dot"]
 
 
 @pytest.fixture
 def run(monkeypatch):
-    def _run(out, batches, n=1, param=None, json_out=False, ar=None):
+    def _run(out, batches, n=None, param=None, json_out=False, ar=None):
         monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
         monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: list(batches))
-        return cli._generate(
-            _args(str(out) if out else None, n, param, json_out, ar=ar), "tiny red dot", []
-        )
+        return cli.main(_gen_argv(out, n=n, param=param, json_out=json_out, ar=ar))
     return _run
 
 
@@ -195,10 +199,9 @@ def test_edit_json_stdout_parse(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     (tmp_path / "in.png").write_bytes(PNG)
-    args = _args(str(tmp_path / "out.png"), json_out=True, model="nano-banana-pro")
-    args.image = str(tmp_path / "in.png")
-    args.instruction = "brighten"
-    assert cli.cmd_edit(args) == 0
+    assert cli.main(["edit", str(tmp_path / "in.png"), "brighten",
+                     "--model", "nano-banana-pro",
+                     "--out", str(tmp_path / "out.png"), "--json"]) == 0
     records = json.loads(capsys.readouterr().out)
     assert records[0]["path"] == str(tmp_path / "out.png")
 
@@ -224,9 +227,7 @@ def test_params_recorded_even_when_provider_never_receives_them(run, tmp_path, m
 
     monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
     monkeypatch.setattr(cli.gemini, "generate", _capture)
-    cli._generate(
-        _args(str(tmp_path / "out.png"), param=["steps=4"]), "tiny red dot", []
-    )
+    cli.main(_gen_argv(tmp_path / "out.png", param=["steps=4"]))
     assert "params" not in seen
     assert _sidecar(tmp_path)["params"] == {"steps": 4}
 
