@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `install.sh` now derives the `commands` list in `install-metadata.json` from
+  the command files it actually copied. The metadata writer used to enumerate
+  `commands/imagine/` with its own glob, which, unlike the copy loop, also
+  matched hidden files such as `.draft.md` or an Emacs lock file (`.#gen.md`),
+  so `commands` could name a command that was never installed.
 - **Behaviour change:** `gen` / `edit` `--json` now prints the metadata records
   array to **stdout** instead of stderr, and suppresses the per-image path
   lines when it is set (each record already carries `path`). stdout is the
