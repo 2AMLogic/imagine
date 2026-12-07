@@ -259,12 +259,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _file_sha256(path: Path) -> str:
+    """Hex SHA-256 of a file, streamed so its bytes are never held in memory."""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def cmd_fit(args: argparse.Namespace) -> int:
     src = Path(args.image)
     if not src.is_file():
         raise SystemExit(f"imagine: no such file: {src}")
     dest = Path(args.out) if args.out else src.with_name(f"{src.stem}-fit.png")
-    source_sha256 = hashlib.sha256(src.read_bytes()).hexdigest()
+    source_sha256 = _file_sha256(src)
     fit_image(src, dest, size=args.size, max_kb=args.max_kb, mode=args.mode)
     source_record = None
     source_sidecar = src.with_suffix(src.suffix + ".json")
@@ -283,7 +289,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
         "mode": args.mode,
         "source": str(src),
         "source_sha256": source_sha256,
-        "sha256": hashlib.sha256(dest.read_bytes()).hexdigest(),
+        "sha256": _file_sha256(dest),
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "source_record": source_record,
     }

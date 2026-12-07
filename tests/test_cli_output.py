@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -361,4 +362,26 @@ def test_fit_in_place_alias_spelling_records_prefit_hash(fit_calls, fitted_png, 
     meta = json.loads((tmp_path / "logo.png.json").read_text())
     assert meta["source_sha256"] == hashlib.sha256(PNG).hexdigest()
     assert meta["source_sha256"] != hashlib.sha256(fitted_png).hexdigest()
+    assert meta["sha256"] == hashlib.sha256(fitted_png).hexdigest()
+
+
+# --- fit streams file hashes (issue #70) ---
+
+
+def test_fit_hashes_without_reading_whole_files(fit_calls, fitted_png, tmp_path, monkeypatch):
+    """Source and destination digests must come from a streaming read, never Path.read_bytes."""
+    import hashlib
+
+    src = tmp_path / "big.png"
+    data = PNG + bytes(range(256)) * 4096
+    src.write_bytes(data)
+    out = tmp_path / "out.png"
+
+    def _no_whole_file_read(self):
+        raise AssertionError(f"whole-file read of {self}")
+
+    monkeypatch.setattr(Path, "read_bytes", _no_whole_file_read)
+    assert cli.main(["fit", str(src), "-o", str(out)]) == 0
+    meta = json.loads((tmp_path / "out.png.json").read_text())
+    assert meta["source_sha256"] == hashlib.sha256(data).hexdigest()
     assert meta["sha256"] == hashlib.sha256(fitted_png).hexdigest()
