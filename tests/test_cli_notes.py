@@ -265,7 +265,7 @@ def test_missing_gemini_credential_still_exits(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
     with pytest.raises(SystemExit) as excinfo:
         cli.main(_gen_argv(tmp_path / "out.png", model="nano-banana", param=["steps=4"]))
-    assert "GEMINI_API_KEY not found" in str(excinfo.value)
+    assert "Gemini credentials not found" in str(excinfo.value)
     err = capsys.readouterr().err
     assert _notes(err) == [
         "imagine: note: --param is a Cloudflare option; Gemini models ignore it"
