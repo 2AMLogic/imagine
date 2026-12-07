@@ -4,7 +4,7 @@ Imagine is a renderer-tier CLI (`gen`, `edit`, `fit`, `models`, `doctor`) plus
 Claude Code skills that turn image models into a dependable command an agent
 workflow can shell out to.
 
-Status as of 2026-11-13, `main` @ `b8f2deb`.
+Last revised 2026-11-13.
 
 `WORK_PLAN.md` is a generated view of tracker label state and `WORK_LOG.md` a
 generated log of merges; this file is the hand-maintained plan they do not
@@ -12,38 +12,17 @@ carry: what is evidenced, what comes next, and why.
 
 ## Where it stands
 
-Released: **0.1.0** (2026-07-28, `CHANGELOG.md`). `VERSION`, `pyproject.toml`
-and `imagine/__init__.py` all say `0.1.0`.
-
-Merged since the release; the last column says whether the row already has an
-entry under `## Unreleased` in `CHANGELOG.md`:
-
-| Area | Evidence | Changelog |
-|---|---|---|
-| FLUX.2 Cloudflare models get a multipart body | PR #9, `tests/test_cloudflare.py`, fixture `cloudflare_flux2_400_multipart.json` | no |
-| Output extension follows the returned bytes; sidecar gains `format` / `mime` | PR #10, `tests/test_cli_output.py` | yes |
-| `doctor` reports `NEEDS ACCOUNT` when a token file exists but no account is selected | PR #11, `tests/test_cli.py` | no |
-| Install metadata and gitignored sidecar from `install.sh` | PR #12, `tests/test_install.py` | yes |
-| Bounded retry of transient provider errors, `--no-retry` | PR #13, `tests/test_retry.py` | yes |
-| Opaque-output warning and the full-bleed-then-mask recipe | PR #14, `skills/imagine/SKILL.md` | no |
-
-Test state: `uv run pytest -q` gives 51 passed at this sha, all on recorded or
-mocked provider responses (the rule in `CLAUDE.md`). The runtime has no
-dependencies (`pyproject.toml`); `magick` is needed only by `fit`.
+Status lives in `WORK_LOG.md` (merges, closed issues), `WORK_PLAN.md` (label
+state), `uv run pytest -q` (test state) and `CHANGELOG.md` (releases).
 
 Not evidenced:
 
-- `imagine/postprocess.py` (`fit`) has no test at all.
 - There is no CI workflow in the repo; the suite runs only where someone
   invokes it (`package.json` `check:ci`).
 - The multipart reference-image field name `input_image_<n>` is marked
   "unverified against the live schema" in `imagine/providers/cloudflare.py`.
 - PRs #9, #11 and #14 merged without a `CHANGELOG.md` entry; the 0.2.0
   release notes need them written first.
-
-Tracker: issues #1 to #6 are closed as completed, and the four Now items below
-are filed as #18 to #21. Issue #16 is an automated digest and not a work item.
-One open pull request, #7.
 
 ## Now
 
@@ -115,9 +94,6 @@ Each of these is filed as an issue and is one pull request.
   wrong, the fix ships with a recorded fixture.
 - **PR #7, Renovate configuration.** Opened 2026-09-21 with no review label;
   closed unmerged on 2026-11-15 — Renovate not adopted.
-
-As of 2026-11-15 08:23Z, all four Now items are filed; see #18 to #21 for
-current state.
 
 ## Not planned
 
