@@ -2,6 +2,11 @@
 
 Chronological record of merged PRs and closed issues, maintained by the Guide role.
 
+### 2026-12-07
+
+- **PR #68**: test: run gen and edit cases through the CLI argument parser
+- **PR #34**: build: derive version from VERSION instead of duplicated literals
+
 ### 2026-11-18
 
 - **Issue #33** (closed): fit: confirm the actual letterbox colour magick renders for an alpha-less destination
