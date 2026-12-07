@@ -56,14 +56,9 @@ def test_doctor_account_selected_ok(monkeypatch, tmp_path, capsys):
     assert _cf_line(capsys.readouterr().out).split() == ["cloudflare", "OK"]
 
 
-def _gen_args(**overrides):
-    """Namespace for cli._generate on a Cloudflare model."""
-    args = dict(
-        model="flux-schnell", ref=None, size=None, param=None, n=1, ar=None,
-        out=None, json=False, cf_account=None, no_retry=False,
-    )
-    args.update(overrides)
-    return argparse.Namespace(**args)
+def _gen_argv():
+    """`gen` command line on a Cloudflare model."""
+    return ["gen", "--model", "flux-schnell", "tiny red dot"]
 
 
 def test_gen_needs_account_names_selection_guidance(monkeypatch, tmp_path):
@@ -71,7 +66,7 @@ def test_gen_needs_account_names_selection_guidance(monkeypatch, tmp_path):
     store = _isolate(monkeypatch, tmp_path)
     _add_account(store, "2amlogic")
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(_gen_args(), "tiny red dot", [])
+        cli.main(_gen_argv())
     message = str(excinfo.value)
     assert "Cloudflare credentials not found" in message
     assert "2amlogic" in message
@@ -83,7 +78,7 @@ def test_gen_needs_account_names_selection_guidance(monkeypatch, tmp_path):
 def test_gen_missing_points_at_the_token_file(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(_gen_args(), "tiny red dot", [])
+        cli.main(_gen_argv())
     message = str(excinfo.value)
     assert "~/.cloudflare/<account>/workers-ai.env" in message
     assert "CLOUDFLARE_API_TOKEN" in message and "CLOUDFLARE_ACCOUNT_ID" in message
@@ -98,5 +93,5 @@ def test_doctor_and_gen_share_one_hint(monkeypatch, tmp_path, capsys):
     cli.cmd_doctor(argparse.Namespace(cf_account=None))
     assert _cf_line(capsys.readouterr().out) == f"cloudflare  {status}  {hint}"
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(_gen_args(), "tiny red dot", [])
+        cli.main(_gen_argv())
     assert str(excinfo.value) == f"imagine: Cloudflare credentials not found; {hint}"
