@@ -4,12 +4,14 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ### 2026-12-07
 
+- **PR #81**: chore: run pytest in CI on pull requests and pushes to main
 - **PR #79**: docs: drop the hand-pinned status snapshot from ROADMAP.md
 - **PR #78**: refactor: encode each Cloudflare JSON reference once
 - **PR #76**: fix: record only the copied command files in install metadata
 - **PR #72**: perf: stream SHA-256 digests in imagine fit without whole-file reads
 - **PR #71**: refactor: share one sidecar path rule and writer for gen, edit, fit
 - **PR #67**: refactor: gen/edit now reuse doctor's Gemini missing-key hint
+- **Issue #77** (closed): No CI test workflow: a green PR means CodeQL passed, not that the suite did
 - **Issue #75** (closed): Encode each Cloudflare JSON reference once
 - **Issue #74** (closed): Derive installer command metadata from the copy list
 - **Issue #70** (closed): Stream SHA-256 hashing for imagine fit
