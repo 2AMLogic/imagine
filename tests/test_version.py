@@ -1,16 +1,11 @@
-"""Gate tests for the version single-source-of-truth (issue #28).
+"""Check that package metadata and the CLI derive their version from VERSION.
 
-The real invariant after the fix is structural: the version literals are
-*gone*, and the version is *derived* from ``VERSION``. The derivation tests
-below assert the derivation stays in place (they are red on a tree that
-reintroduces a static literal). The agreement test is a stale-install canary
-only: after this refactor ``__version__`` is derived from ``VERSION``, so
-agreement is close to true by construction — but a plain ``uv run`` after a
-bump without ``uv sync --reinstall-package imagine`` (stale editable install)
-will show the old metadata value, which is exactly what this test surfaces.
+uv sync rebuilds the editable install when the version file changes. The
+agreement test also catches stale metadata when tests run without syncing.
 """
 
 import re
+import tomllib
 from pathlib import Path
 
 from imagine import __version__
@@ -34,7 +29,11 @@ def test_package_init_does_not_hardcode_version():
     )
 
 
+def test_uv_tracks_hatch_version_file():
+    tools = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]
+    cache_keys = tools.get("uv", {}).get("cache-keys", [])
+    assert {"file": tools["hatch"]["version"]["path"]} in cache_keys
+
+
 def test_version_matches_single_source_of_truth():
-    # Stale-install canary (see module docstring): not a drift gate — after
-    # the #28 refactor the value is derived from this same file.
     assert __version__ == (ROOT / "VERSION").read_text().strip()
