@@ -111,5 +111,5 @@ def test_doctor_and_gen_share_one_gemini_hint(monkeypatch, tmp_path, capsys):
     cli.cmd_doctor(argparse.Namespace(cf_account=None))
     assert _gemini_line(capsys.readouterr().out) == f"gemini      {status}  {hint}"
     with pytest.raises(SystemExit) as excinfo:
-        cli._generate(_gen_args(model="nano-banana"), "tiny red dot", [])
+        cli.main(["gen", "--model", "nano-banana", "tiny red dot"])
     assert str(excinfo.value) == f"imagine: Gemini credentials not found; {hint}"
