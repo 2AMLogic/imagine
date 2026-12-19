@@ -38,6 +38,17 @@ def pixel_size(size: str, forms: str = "WxH pixels, e.g. 320x132") -> tuple[int,
     return width, height
 
 
+def validate_fit_options(size: str | None, max_kb: int | None) -> str | None:
+    """Check fit options and return the ImageMagick geometry, if supplied."""
+    geometry = None
+    if size is not None:
+        width, height = pixel_size(size)
+        geometry = f"{width}x{height}"
+    if max_kb is not None and max_kb < 1:
+        raise UsageError(f"--max-kb must be >= 1, got {max_kb}")
+    return geometry
+
+
 def _run(cmd: list[str]) -> None:
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
@@ -64,10 +75,7 @@ def fit(
     raises UsageError before anything runs or is written — including the
     directory around `dest`, which is otherwise created when missing.
     """
-    if size is not None:
-        pixel_size(size)
-    if max_kb is not None and max_kb < 1:
-        raise UsageError(f"--max-kb must be >= 1, got {max_kb}")
+    geometry = validate_fit_options(size, max_kb)
 
     if not shutil.which("magick"):
         raise SystemExit("imagine: `magick` (ImageMagick) is required for fit — brew install imagemagick")
@@ -82,13 +90,13 @@ def fit(
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     cmd = ["magick", str(src)]
-    if size is not None:
+    if geometry is not None:
         if mode == "cover":
-            cmd += ["-resize", f"{size}^", "-gravity", "center", "-extent", size]
+            cmd += ["-resize", f"{geometry}^", "-gravity", "center", "-extent", geometry]
         else:
             bg = "none" if dest.suffix.lower() in _ALPHA_OK else "white"
-            cmd += ["-background", bg, "-resize", size,
-                    "-gravity", "center", "-extent", size]
+            cmd += ["-background", bg, "-resize", geometry,
+                    "-gravity", "center", "-extent", geometry]
             if bg == "white":
                 cmd += ["-alpha", "remove"]
     cmd.append(str(dest))

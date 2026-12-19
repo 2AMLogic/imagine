@@ -35,24 +35,26 @@ def _color_steps(calls):
     return [c[c.index("-colors") + 1] for c in calls if "-colors" in c]
 
 
-def test_contain_png_args(tmp_path, monkeypatch):
+@pytest.mark.parametrize("size", ["320x132", "３２０x１３２"])
+def test_contain_png_args(tmp_path, monkeypatch, size):
     src = tmp_path / "src.png"
     dest = tmp_path / "out.png"
     _patch_which(monkeypatch, "/usr/bin/magick")
     calls = _fake_magick(monkeypatch, dest, 100, 100)
-    postprocess.fit(src, dest, size="320x132")
+    postprocess.fit(src, dest, size=size)
     assert calls == [[
         "magick", str(src), "-background", "none", "-resize", "320x132",
         "-gravity", "center", "-extent", "320x132", str(dest),
     ]]
 
 
-def test_cover_args_have_no_background(tmp_path, monkeypatch):
+@pytest.mark.parametrize("size", ["320x132", "３２０x１３２"])
+def test_cover_args_have_no_background(tmp_path, monkeypatch, size):
     src = tmp_path / "src.png"
     dest = tmp_path / "out.png"
     _patch_which(monkeypatch, "/usr/bin/magick")
     calls = _fake_magick(monkeypatch, dest, 100, 100)
-    postprocess.fit(src, dest, size="320x132", mode="cover")
+    postprocess.fit(src, dest, size=size, mode="cover")
     assert calls == [[
         "magick", str(src), "-resize", "320x132^",
         "-gravity", "center", "-extent", "320x132", str(dest),

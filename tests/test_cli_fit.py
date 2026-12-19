@@ -109,12 +109,13 @@ def _fake_magick(monkeypatch, installed):
 
 
 @pytest.mark.parametrize("dest_name,option,value,stderr", INVALID_FIT_OPTIONS)
-def test_fit_invalid_option_is_a_usage_error_before_magick(
+def test_fit_invalid_option_is_a_usage_error_before_hash_or_magick(
         monkeypatch, tmp_path, capsys, dest_name, option, value, stderr):
     """Exit 2 with nothing run or written, even where ImageMagick is not installed."""
     src = _make_source(tmp_path, "in.png")
     out_dir = tmp_path / "nested" / "dir"
     calls = _fake_magick(monkeypatch, installed=False)
+    monkeypatch.setattr(cli, "_file_sha256", lambda path: pytest.fail(f"hashed {path}"))
     assert cli.main(["fit", str(src), "-o", str(out_dir / dest_name), option, value]) == 2
     captured = capsys.readouterr()
     assert captured.err == stderr

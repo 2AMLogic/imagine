@@ -14,7 +14,7 @@ from . import __version__, config
 from .providers import DEFAULT_ALIAS, MODELS, Model, resolve
 from .providers import cloudflare as cf
 from .providers import gemini
-from .postprocess import UsageError, fit as fit_image, pixel_size
+from .postprocess import UsageError, fit as fit_image, pixel_size, validate_fit_options
 
 
 def _slug(text: str, limit: int = 40) -> str:
@@ -287,6 +287,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def cmd_fit(args: argparse.Namespace) -> int:
+    validate_fit_options(args.size, args.max_kb)
     src = Path(args.image)
     if not src.is_file():
         raise SystemExit(f"imagine: no such file: {src}")
