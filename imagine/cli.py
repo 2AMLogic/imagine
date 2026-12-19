@@ -14,7 +14,7 @@ from . import __version__, config
 from .providers import DEFAULT_ALIAS, MODELS, Model, resolve
 from .providers import cloudflare as cf
 from .providers import gemini
-from .postprocess import fit as fit_image
+from .postprocess import UsageError, fit as fit_image, pixel_size
 
 
 def _slug(text: str, limit: int = 40) -> str:
@@ -93,10 +93,8 @@ def _size_args(size: str | None) -> tuple[str | None, int | None, int | None]:
         return None, None, None
     if size.upper() in gemini.KNOWN_IMAGE_SIZES:
         return size.upper(), None, None
-    match = re.fullmatch(r"(\d+)x(\d+)", size.lower())
-    if match:
-        return None, int(match.group(1)), int(match.group(2))
-    raise SystemExit(f"imagine: --size must be 1K/2K/4K or WxH, got '{size}'")
+    width, height = pixel_size(size, forms="1K/2K/4K or WxH")
+    return None, width, height
 
 
 def _cloudflare_missing(accounts: list[str]) -> tuple[str, str]:
@@ -160,6 +158,8 @@ def _applicability_notes(
 
 
 def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
+    if args.n < 1:
+        raise UsageError(f"--n must be >= 1, got {args.n}")
     model = resolve(args.model)
     for ref in refs:
         if not ref.is_file():
@@ -375,7 +375,11 @@ def main(argv: list[str] | None = None) -> int:
     p_fit.set_defaults(func=cmd_fit)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except UsageError as exc:
+        print(f"imagine: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

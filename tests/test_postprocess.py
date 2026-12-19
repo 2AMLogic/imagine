@@ -178,3 +178,39 @@ def test_non_png_dest_without_extension_names_it(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         postprocess.fit(tmp_path / "src.png", dest, max_kb=30)
     assert "no extension" in str(exc.value)
+
+
+@pytest.mark.parametrize("size", [
+    "invalid", "16:9", "1K", "320", "", "0x512", "512x0", "0x0",
+])
+def test_bad_size_refused_before_any_magick(tmp_path, monkeypatch, size):
+    dest = tmp_path / "nested" / "out.png"
+    _patch_which(monkeypatch, None)
+    calls = _fake_magick(monkeypatch, dest, 100, 100)
+    with pytest.raises(postprocess.UsageError) as exc:
+        postprocess.fit(tmp_path / "src.png", dest, size=size)
+    assert "--size" in str(exc.value) and f"'{size}'" in str(exc.value)
+    assert calls == []
+    assert not dest.parent.exists()
+
+
+@pytest.mark.parametrize("max_kb", [0, -5])
+@pytest.mark.parametrize("suffix", [".png", ".jpg"])
+def test_nonpositive_budget_refused_before_any_magick(
+        tmp_path, monkeypatch, max_kb, suffix):
+    dest = tmp_path / "nested" / f"out{suffix}"
+    _patch_which(monkeypatch, None)
+    calls = _fake_magick(monkeypatch, dest, 100, 100)
+    with pytest.raises(postprocess.UsageError) as exc:
+        postprocess.fit(tmp_path / "src.png", dest, max_kb=max_kb)
+    assert str(exc.value) == f"--max-kb must be >= 1, got {max_kb}"
+    assert calls == []
+    assert not dest.parent.exists()
+
+
+def test_fit_creates_missing_dest_directory(tmp_path, monkeypatch):
+    dest = tmp_path / "nested" / "dir" / "out.png"
+    _patch_which(monkeypatch, "/usr/bin/magick")
+    _fake_magick(monkeypatch, dest, 100, 100)
+    assert postprocess.fit(tmp_path / "src.png", dest, size="64x64") == dest
+    assert dest.read_bytes() == b"x" * 100
