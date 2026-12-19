@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Behaviour change:** invalid numeric options are now rejected up front with
+  exit code `2` and an `imagine: <option> ...` diagnostic on stderr, before
+  any credential is resolved, any provider is called or `magick` is run:
+  `gen` / `edit` take `--n` >= 1 and accept `--size` values of
+  `1K`, `2K`, `4K`, or `WxH` with both sides >= 1
+  (`--n 0` used to exit 0 silently without generating anything, and a `0`
+  dimension was dropped from the Cloudflare request), and `fit` takes a `WxH`
+  `--size` only (both sides >= 1; an aspect ratio such as `16:9` is refused
+  rather than passed to `magick`) and `--max-kb` >= 1 (`--max-kb 0` used to
+  skip both the PNG-destination check and the byte-budget pass, and a
+  negative value ran every quantization step before failing). A malformed
+  `--size` now also exits `2` on `gen` / `edit`, with the same
+  message as before. All other failures keep exit code `1`.
+- `fit` now creates missing directories in the `--out` path (`-o
+  nested/dir/out.png`), as `gen` / `edit` already did for their output.
 - `install.sh` now derives the `commands` list in `install-metadata.json` from
   the command files it actually copied. The metadata writer used to enumerate
   `commands/imagine/` with its own glob, which, unlike the copy loop, also

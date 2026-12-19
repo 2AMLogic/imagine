@@ -113,3 +113,87 @@ def test_doctor_and_gen_share_one_gemini_hint(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["gen", "--model", "nano-banana", "tiny red dot"])
     assert str(excinfo.value) == f"imagine: Gemini credentials not found; {hint}"
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+
+GENERATION_ROUTES = [
+    ("gen", "nano-banana"), ("gen", "flux-schnell"),
+    ("edit", "nano-banana"), ("edit", "flux-2-dev"),
+]
+
+
+@pytest.fixture
+def no_provider_access(monkeypatch):
+    """Credential and provider stubs that fail the test if anything reaches them."""
+
+    def _forbidden(name):
+        def _stub(*args, **kwargs):
+            raise AssertionError(f"{name} was called")
+        return _stub
+
+    monkeypatch.setattr(cli.config, "gemini_key", _forbidden("config.gemini_key"))
+    monkeypatch.setattr(
+        cli.config, "cloudflare_credentials", _forbidden("config.cloudflare_credentials"))
+    monkeypatch.setattr(cli.gemini, "generate", _forbidden("gemini.generate"))
+    monkeypatch.setattr(cli.cf, "generate", _forbidden("cf.generate"))
+
+
+def _usage_error(capsys, argv):
+    """Run argv; return stderr once it has exited 2 with nothing on stdout."""
+    code = cli.main(argv)
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    return captured.err
+
+
+def _generation_argv(command, tmp_path, model, *options):
+    """`gen` / `edit` command line, plus the directory its output would land in."""
+    out_dir = tmp_path / "nested"
+    if command == "edit":
+        source = tmp_path / "in.png"
+        source.write_bytes(PNG)
+        head = ["edit", str(source), "make it blue"]
+    else:
+        head = ["gen", "tiny red dot"]
+    argv = [*head, "--model", model, *options, "--out", str(out_dir / "out.png")]
+    return argv, out_dir
+
+
+@pytest.mark.parametrize("n", [0, -1])
+@pytest.mark.parametrize("command,model", GENERATION_ROUTES)
+def test_nonpositive_n_is_a_usage_error(
+        no_provider_access, capsys, tmp_path, command, model, n):
+    argv, out_dir = _generation_argv(command, tmp_path, model, "--n", str(n))
+    assert _usage_error(capsys, argv) == f"imagine: --n must be >= 1, got {n}\n"
+    assert not out_dir.exists()
+
+
+@pytest.mark.parametrize("size", ["0x512", "512x0", "0x0"])
+@pytest.mark.parametrize("command,model", GENERATION_ROUTES)
+def test_zero_dimension_size_is_a_usage_error(
+        no_provider_access, capsys, tmp_path, command, model, size):
+    argv, out_dir = _generation_argv(command, tmp_path, model, "--size", size)
+    stderr = _usage_error(capsys, argv)
+    assert stderr == f"imagine: --size dimensions must be >= 1, got '{size}'\n"
+    assert not out_dir.exists()
+
+
+@pytest.mark.parametrize("command,model", GENERATION_ROUTES)
+def test_malformed_size_is_a_usage_error(
+        no_provider_access, capsys, tmp_path, command, model):
+    argv, out_dir = _generation_argv(command, tmp_path, model, "--size", "large")
+    stderr = _usage_error(capsys, argv)
+    assert stderr == "imagine: --size must be 1K/2K/4K or WxH, got 'large'\n"
+    assert not out_dir.exists()
+
+
+@pytest.mark.parametrize("size,expected", [
+    ("2k", ("2K", None, None)),
+    ("4K", ("4K", None, None)),
+    ("1024X768", (None, 1024, 768)),
+    ("1x1", (None, 1, 1)),
+])
+def test_size_args_keeps_tokens_and_positive_pixel_dimensions(size, expected):
+    assert cli._size_args(size) == expected
