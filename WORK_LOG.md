@@ -2,6 +2,11 @@
 
 Chronological record of merged PRs and closed issues, maintained by the Guide role.
 
+### 2026-12-19
+
+- **PR #86**: fix: validate --n, --size, --max-kb up front; fit creates output dirs
+- **Issue #85** (closed): Validate --n, --size, and --max-kb bounds up front and create missing output directories in fit
+
 ### 2026-12-07
 
 - **PR #81**: chore: run pytest in CI on pull requests and pushes to main
