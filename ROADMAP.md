@@ -17,8 +17,6 @@ state), `uv run pytest -q` (test state) and `CHANGELOG.md` (releases).
 
 Not evidenced:
 
-- There is no CI workflow in the repo; the suite runs only where someone
-  invokes it (`package.json` `check:ci`).
 - The multipart reference-image field name `input_image_<n>` is marked
   "unverified against the live schema" in `imagine/providers/cloudflare.py`.
 - PRs #9, #11 and #14 merged without a `CHANGELOG.md` entry; the 0.2.0
@@ -63,19 +61,16 @@ Each of these is filed as an issue and is one pull request.
 - **Version-consistency test.** Done when a test fails if `VERSION`,
   `pyproject.toml` and `imagine.__version__` differ. Small enough to ride with
   the release pull request.
-- **Sidecar schema reference.** After Now 2 and 4 settle the fields: done when
-  the README's "Output contract" section (or a linked doc) lists every sidecar
-  field for `gen`, `edit` and `fit`, and a test checks the documented field
-  list against a generated record.
+- **Sidecar schema reference.** Done (#88): the README's "Output contract"
+  section lists every sidecar field for `gen`, `edit` and `fit`, and
+  `tests/test_sidecar_contract.py` checks the documented field lists against
+  records the CLI writes.
 
 ## Later
 
 - **Pass `--param` through to Gemini.** Question first: which level of the
   request a key maps to (`generationConfig`, `imageConfig`, or top level), and
   whether that can be stated without a live call.
-- **A CI workflow running `uv run pytest -q`.** Question first: whether the
-  maintainer wants a hosted workflow on this repo, since nothing here requires
-  it today and the tests need no credential.
 - **Real alpha output.** Issue #1 was closed by documenting the mask recipe.
   Question first: whether a `fit` or new subcommand should apply the documented
   ImageMagick mask, or whether the recipe in the skill is the intended end
