@@ -42,9 +42,61 @@ One key per provider, resolved from (in order) the process environment, `~/.conf
 
 ## Output contract
 
-Every generated `foo.png` is written next to a `foo.png.json` sidecar recording tool version, provider, model, prompt, references, `--param` values (`params`), sha256, and timestamp. `imagine fit` output carries a sidecar the same way: `foo-fit.png.json` records `tool`, `operation: "fit"`, the `--size`/`--max-kb`/`--mode` arguments, the source path and its sha256, the output's sha256, and — when the source is itself a generated image — the source's `prompt`, `provider`, `model` and `alias` under `source_record` (`null` when the source has no readable sidecar). The pair is the artifact; downstream workflows (Anvil threads, brand repos) should move them together.
+Every image `imagine` writes is half of a pair: next to it sits a JSON sidecar recording where the bytes came from (`foo.png` → `foo.png.json`). The pair is the artifact; downstream workflows (Anvil threads, brand repos) should move them together. The tables below are the complete key list for each record. `tests/test_sidecar_contract.py` parses them and compares them with records the CLI writes, so the CLI and this section change together.
 
-`gen` / `edit` use two streams. **stdout is the machine stream**: without `--json` it carries one written-image path per line; with `--json` it carries exactly one JSON array of metadata records (each record includes `path`). **stderr is diagnostics only** — applicability notes, format-fallback notes, retry lines — so `json.loads(stdout)` succeeds on any successful run, whatever stderr says.
+### `gen` / `edit` sidecar (`<image>.json`)
+
+| Key | Type | Value |
+|---|---|---|
+| `tool` | string | `imagine <version>` |
+| `provider` | string | `gemini` or `cloudflare` |
+| `model` | string | provider model id used for the request |
+| `alias` | string | canonical alias for a registered model (e.g. `nano-banana` for `gemini-3.1-flash-image`), or the raw id for an unregistered model |
+| `prompt` | string | the prompt (`gen`) or the instruction (`edit`) |
+| `refs` | array of strings | reference image paths; for `edit` the edited image comes first |
+| `aspect_ratio` | string or null | `--ar` as given |
+| `size` | string or null | `--size` as given |
+| `params` | object | `--param` values; `{}` when none were given |
+| `format` | string | `png`, `jpeg`, `webp` or `unknown`, sniffed from the bytes |
+| `mime` | string or null | `image/png`, `image/jpeg` or `image/webp`; null when `format` is `unknown` |
+| `sha256` | string | hex SHA-256 of the written bytes |
+| `created` | string | local timestamp, `YYYY-MM-DDTHH:MM:SS+HHMM` |
+
+### `gen` / `edit` `--json` records
+
+`gen` / `edit` use two streams. **stdout is the machine stream**: without `--json` it carries one written-image path per line; with `--json` it carries exactly one JSON array of metadata records. **stderr is diagnostics only** — applicability notes, format-fallback notes, retry lines — so `json.loads(stdout)` succeeds on any successful run, whatever stderr says. Each record has every key in the sidecar table above, plus:
+
+| Key | Type | Value |
+|---|---|---|
+| `path` | string | path of the written image |
+
+### `fit` sidecar (`<dest>.json`)
+
+`imagine fit` writes its sidecar the same way (`foo-fit.png` → `foo-fit.png.json`):
+
+| Key | Type | Value |
+|---|---|---|
+| `tool` | string | `imagine <version>` |
+| `operation` | string | always `fit` |
+| `size` | string or null | `--size` as given |
+| `max_kb` | integer or null | `--max-kb` as given |
+| `mode` | string | `contain` or `cover` |
+| `source` | string | path of the source image |
+| `source_sha256` | string | hex SHA-256 of the source bytes before fitting |
+| `sha256` | string | hex SHA-256 of the written bytes |
+| `created` | string | local timestamp, `YYYY-MM-DDTHH:MM:SS+HHMM` |
+| `source_record` | object or null | the four fields below when the source sidecar contains a JSON object, otherwise `null` |
+
+### `fit` `source_record`
+
+`gen` and `edit` write all four source fields as strings. For any source sidecar containing a JSON object, `fit` copies each value verbatim, preserving its JSON type, and uses `null` for each missing key.
+
+| Key | Type | Value |
+|---|---|---|
+| `prompt` | any JSON value | the source's `prompt` |
+| `provider` | any JSON value | the source's `provider` |
+| `model` | any JSON value | the source's `model` |
+| `alias` | any JSON value | the source's `alias` |
 
 ## Claude Code skills
 
