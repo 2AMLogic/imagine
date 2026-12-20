@@ -2,6 +2,13 @@
 
 Chronological record of merged PRs and closed issues, maintained by the Guide role.
 
+## Entries
+
+### 2026-12-20
+
+- **PR #89**: docs: document the gen/edit/fit sidecar schema and pin it with a test
+- **Issue #88** (closed): Document complete gen/edit/fit sidecar schema in README and pin with a contract sync test
+
 ### 2026-12-19
 
 - **PR #86**: fix: validate --n, --size, --max-kb up front; fit creates output dirs
