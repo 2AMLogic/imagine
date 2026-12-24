@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0
+
 - **Behaviour change:** invalid numeric options are now rejected up front with
   exit code `2` and an `imagine: <option> ...` diagnostic on stderr, before
   any credential is resolved, any provider is called or `magick` is run:
@@ -15,6 +17,54 @@
   negative value ran every quantization step before failing). A malformed
   `--size` now also exits `2` on `gen` / `edit`, with the same
   message as before. All other failures keep exit code `1`.
+- **Behaviour change:** `gen` / `edit` `--json` now prints the metadata records
+  array to **stdout** instead of stderr, and suppresses the per-image path
+  lines when it is set (each record already carries `path`). stdout is the
+  machine stream — one JSON document under `--json`, path lines otherwise — and
+  stderr is diagnostics only (applicability notes, format fallback, retries),
+  so `json.loads(stdout)` works no matter what diagnostics fire.
+- **Behaviour change:** `fit` now defaults the destination to `<name>-fit.png`
+  regardless of the source extension (the `--out` help text already promised
+  this, and the `--max-kb` byte-budget pass only emits PNG8). `--max-kb` with a
+  non-PNG `--out` is refused up front with a clear message and writes nothing,
+  and `contain` letterboxes onto white for alpha-less destinations (`.jpg`)
+  instead of `-background none`.
+- **Behaviour change:** `gen` / `edit` now sniff the returned image bytes
+  (PNG / JPEG / WebP) and write the file under the real extension, so
+  `-o out.png` becomes `out.jpg` when the provider returns JPEG. The actual
+  path is printed on stdout and in `--json`, the sidecar is `<actual path>.json`,
+  and a one-line stderr note is emitted. Sidecars gain `format` and `mime`.
+  Unknown bytes keep the requested extension with `format: "unknown"`.
+- **Behaviour change:** `gen` / `edit` now print the same Cloudflare
+  credentials guidance `doctor` does. With a `~/.cloudflare/<account>/workers-ai.env`
+  present but no account selected, they say selection is required even with a
+  single account and name `--cf-account <name>` / `IMAGINE_CF_ACCOUNT=<name>`,
+  instead of only listing the accounts found. Both surfaces now format one
+  helper, so the two copies cannot drift apart again.
+- **Behaviour change:** `gen` / `edit` on a Gemini model without a key now exit
+  with `imagine: Gemini credentials not found; set GEMINI_API_KEY (env or
+  ~/.config/imagine/env); create at https://aistudio.google.com/apikey` instead
+  of `GEMINI_API_KEY not found (…) — create one at …`. The guidance is the same
+  one `doctor` prints (whose output is unchanged); both surfaces now format one
+  helper, so the two copies cannot drift apart.
+- FLUX.2 models on Cloudflare (`flux-2-dev`, `flux-2-klein`, `flux-2-klein-4b`)
+  now send `multipart/form-data`; every other Cloudflare model still sends
+  JSON. All Cloudflare requests used to be JSON, so `gen` / `edit` on
+  `flux-2-dev` failed with HTTP 400 (code 5006, `required properties at '/'
+  are 'multipart'`). Reference images go in numbered file parts
+  (`input_image_0`, `input_image_1`, …) and `--param` values are sent as form
+  fields. **No live request has been verified:** the tests cover request
+  construction and response parsing against mocked responses only, so whether
+  Cloudflare accepts these requests, and the reference-image part name, are
+  still open (#58). `flux-2-dev` and `flux-2-klein` were reported failing on
+  JSON; `flux-2-klein-4b` is set to multipart on the assumption that the
+  FLUX.2 family shares the requirement.
+- `imagine doctor` now reports `cloudflare  NEEDS ACCOUNT` instead of `MISSING`
+  when a `~/.cloudflare/<account>/workers-ai.env` file exists but no account
+  is selected. The hint lists the accounts found, names `--cf-account <name>`
+  and `IMAGINE_CF_ACCOUNT=<name>`, and says selection is required even with a
+  single account. `MISSING` is kept for when no such file exists. The failure
+  count and exit code are unchanged.
 - `fit` now creates missing directories in the `--out` path (`-o
   nested/dir/out.png`), as `gen` / `edit` already did for their output.
 - `install.sh` now derives the `commands` list in `install-metadata.json` from
@@ -22,12 +72,6 @@
   `commands/imagine/` with its own glob, which, unlike the copy loop, also
   matched hidden files such as `.draft.md` or an Emacs lock file (`.#gen.md`),
   so `commands` could name a command that was never installed.
-- **Behaviour change:** `gen` / `edit` `--json` now prints the metadata records
-  array to **stdout** instead of stderr, and suppresses the per-image path
-  lines when it is set (each record already carries `path`). stdout is the
-  machine stream — one JSON document under `--json`, path lines otherwise — and
-  stderr is diagnostics only (applicability notes, format fallback, retries),
-  so `json.loads(stdout)` works no matter what diagnostics fire.
 - `fit` `contain` into an alpha-less destination now appends `-alpha remove`
   after the letterbox, compositing any transparency the source carries against
   the white background explicitly instead of leaving the result to the
@@ -46,18 +90,16 @@
   `prompt`/`provider`/`model`/`alias` under `source_record` (`null` when the
   source sidecar is absent, unreadable, or not valid JSON; a malformed source
   sidecar never fails the fit). stdout is unchanged: the destination path only.
-- **Behaviour change:** `fit` now defaults the destination to `<name>-fit.png`
-  regardless of the source extension (the `--out` help text already promised
-  this, and the `--max-kb` byte-budget pass only emits PNG8). `--max-kb` with a
-  non-PNG `--out` is refused up front with a clear message and writes nothing,
-  and `contain` letterboxes onto white for alpha-less destinations (`.jpg`)
-  instead of `-background none`.
 - `gen` / `edit` now print a one-line `imagine: note:` on stderr when an option
   does not apply to the selected provider: `--param` or `--size WxH` on a Gemini
   model, and `--size 1K/2K/4K` on a Cloudflare model. Generation still proceeds
   and exits 0. All applicability notes — including the pre-existing `--ar is a
   Gemini option` and undocumented-aspect-ratio notes, whose wording is unchanged
   — are now emitted once per invocation rather than once per image under `--n`.
+- `--cf-account` on a Gemini model is noted the same way (`imagine: note:
+  --cf-account is a Cloudflare option; Gemini models ignore it`), once per run;
+  the run still proceeds and exits 0. Only the explicit flag is noted: an
+  ambient `IMAGINE_CF_ACCOUNT` without `--cf-account` stays silent.
 - `gen` / `edit` sidecars and `--json` records gain a `params` object holding the
   parsed `--param` values (`{}` when none were given), so two runs differing only
   in `--param` no longer write identical provenance. Recorded as requested, even
@@ -67,30 +109,23 @@
   `.install-local.json` sidecar (source path, installed_at), adding the sidecar
   to the target's `.gitignore`; `uninstall.sh` removes that line. Lets
   `/repo:update-tools` discover `imagine` (installer contract C5/C6).
-- **Behaviour change:** `gen` / `edit` now sniff the returned image bytes
-  (PNG / JPEG / WebP) and write the file under the real extension, so
-  `-o out.png` becomes `out.jpg` when the provider returns JPEG. The actual
-  path is printed on stdout and in `--json`, the sidecar is `<actual path>.json`,
-  and a one-line stderr note is emitted. Sidecars gain `format` and `mime`.
-  Unknown bytes keep the requested extension with `format: "unknown"`.
 - Documented that `-o` is a stem hint and that step counts use `--param steps=N`
   (there is no `--steps` flag).
+- Documented that generated images are opaque RGB: a "transparent background"
+  prompt yields a drawn checkerboard or white fill, not an alpha channel. The
+  `imagine` skill gains a full-bleed-then-mask ImageMagick recipe (crop,
+  squircle mask, `CopyOpacity`) for real transparency, the `/imagine:gen`
+  review step checks for an alpha channel and re-prompts for it at most once,
+  and the README `edit` example no longer asks for a transparent background.
+  The recipe was adapted from a reported workflow and was not executed when it
+  was written.
+- The README's "Output contract" section now lists every sidecar field for
+  `gen`, `edit` and `fit`, and `tests/test_sidecar_contract.py` checks the
+  documented field lists against records the CLI writes.
 - `gen` / `edit` retry transient provider errors (HTTP 429/500/502/503/504,
   connection errors) up to 3 attempts with 1s/2s backoff, honouring
   `Retry-After` up to 30s. Each retry logs one stderr line. `--no-retry` or
   `IMAGINE_NO_RETRY=1` restores single-attempt behaviour.
-- **Behaviour change:** `gen` / `edit` now print the same Cloudflare
-  credentials guidance `doctor` does. With a `~/.cloudflare/<account>/workers-ai.env`
-  present but no account selected, they say selection is required even with a
-  single account and name `--cf-account <name>` / `IMAGINE_CF_ACCOUNT=<name>`,
-  instead of only listing the accounts found. Both surfaces now format one
-  helper, so the two copies cannot drift apart again.
-- **Behaviour change:** `gen` / `edit` on a Gemini model without a key now exit
-  with `imagine: Gemini credentials not found; set GEMINI_API_KEY (env or
-  ~/.config/imagine/env); create at https://aistudio.google.com/apikey` instead
-  of `GEMINI_API_KEY not found (…) — create one at …`. The guidance is the same
-  one `doctor` prints (whose output is unchanged); both surfaces now format one
-  helper, so the two copies cannot drift apart.
 
 ## 0.1.0 — 2026-07-28
 

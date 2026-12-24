@@ -4,7 +4,7 @@ Imagine is a renderer-tier CLI (`gen`, `edit`, `fit`, `models`, `doctor`) plus
 Claude Code skills that turn image models into a dependable command an agent
 workflow can shell out to.
 
-Last revised 2026-11-13.
+Last revised 2026-12-24.
 
 `WORK_PLAN.md` is a generated view of tracker label state and `WORK_LOG.md` a
 generated log of merges; this file is the hand-maintained plan they do not
@@ -19,48 +19,14 @@ Not evidenced:
 
 - The multipart reference-image field name `input_image_<n>` is marked
   "unverified against the live schema" in `imagine/providers/cloudflare.py`.
-- PRs #9, #11 and #14 merged without a `CHANGELOG.md` entry; the 0.2.0
-  release notes need them written first.
-
-## Now
-
-Each of these is filed as an issue and is one pull request.
-
-1. **Options that do not apply to the selected provider are dropped silently.** (#18)
-   `--param` is read but never passed to Gemini models; `--size WxH` is ignored
-   by Gemini and `--size 1K/2K/4K` by Cloudflare (`imagine/cli.py`
-   `_generate`). `--ar` on a Cloudflare model already prints a note.
-   Done when each of those three cases prints one `imagine: note:` line on
-   stderr naming the ignored option, with a test per case.
-2. **The sidecar does not record `--param` values.** (#19) Two runs that differ only
-   in `--param steps=N` or a seed write identical provenance.
-   Done when the sidecar and the `--json` record carry a `params` object (empty
-   when none were given) and a test asserts it.
-3. **`fit` can write PNG bytes under a non-PNG name, and is untested.** (#20) The
-   byte-budget pass writes `png8:<dest>` whatever the destination extension, and
-   the default destination reuses the source suffix, so fitting a `.jpg` (which
-   `gen` now produces) yields a mislabelled file; the `--out` help text says
-   the default is `<name>-fit.png`, which the code does not do.
-   Done when the default destination is `<stem>-fit.png`, a non-PNG `--out`
-   with `--max-kb` is either honoured in that format or refused with a clear
-   message, and `tests/test_postprocess.py` covers the command built for
-   `contain`, `cover`, and the byte-budget walk without needing `magick`.
-4. **`fit` output has no sidecar.** (#21) The README calls the image plus sidecar
-   "the artifact", but a fitted file carries no provenance.
-   Done when `fit` writes `<dest>.json` with tool version, operation
-   parameters, source path, source sha256 and output sha256, links the source
-   sidecar's prompt and model when one exists, and a test asserts the fields.
 
 ## Next
 
-- **Cut 0.2.0.** The unreleased set includes a behaviour change (output
-  extension follows bytes). Done when `CHANGELOG.md` has a `0.2.0` heading,
-  the three version strings agree, and a tag exists. Follows Now 1 to 4 so the
-  release carries a consistent sidecar and `fit` contract; cutting the tag is
-  a maintainer step.
-- **Version-consistency test.** Done when a test fails if `VERSION`,
-  `pyproject.toml` and `imagine.__version__` differ. Small enough to ride with
-  the release pull request.
+- **Tag 0.2.0 — waiting for a maintainer.** The release prep is in place
+  (#93): `CHANGELOG.md` has a `0.2.0` heading, `VERSION` says `0.2.0`, and
+  `tests/test_version.py` fails if the two ever disagree. Creating the tag
+  and the GitHub release is the remaining step. The 0.2.0 notes mark the
+  FLUX.2 multipart fix as not verified live (see "Blocked and waiting").
 - **Sidecar schema reference.** Done (#88): the README's "Output contract"
   section lists every sidecar field for `gen`, `edit` and `fit`, and
   `tests/test_sidecar_contract.py` checks the documented field lists against
