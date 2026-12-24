@@ -4,6 +4,11 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ## Entries
 
+### 2026-12-24
+
+- **PR #94**: chore(release): prepare 0.2.0 — changelog entries, VERSION bump, changelog/version test
+- **Issue #93** (closed): Prepare the 0.2.0 release: complete the changelog, bump VERSION and test that they agree
+
 ### 2026-12-20
 
 - **PR #89**: docs: document the gen/edit/fit sidecar schema and pin it with a test
