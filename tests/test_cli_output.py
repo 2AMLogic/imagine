@@ -1,4 +1,9 @@
+import hashlib
 import json
+import re
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -13,7 +18,9 @@ JUNK = b"not an image"
 
 def _gen_argv(out, *, n=None, param=None, json_out=False, ar=None):
     """`gen` command line naming only the options a case sets; the rest are parser defaults."""
-    argv = ["gen", "--out", str(out)]
+    argv = ["gen"]
+    if out is not None:
+        argv += ["--out", str(out)]
     if n is not None:
         argv += ["--n", str(n)]
     for pair in param or []:
@@ -28,8 +35,10 @@ def _gen_argv(out, *, n=None, param=None, json_out=False, ar=None):
 @pytest.fixture
 def run(monkeypatch):
     def _run(out, batches, n=None, param=None, json_out=False, ar=None):
+        """`batches` is what every call returns, or a `generate` double called once per call."""
         monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
-        monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: list(batches))
+        generate = batches if callable(batches) else (lambda *a, **k: list(batches))
+        monkeypatch.setattr(cli.gemini, "generate", generate)
         return cli.main(_gen_argv(out, n=n, param=param, json_out=json_out, ar=ar))
     return _run
 
@@ -477,6 +486,189 @@ def test_fit_hashes_without_reading_whole_files(fit_calls, fitted_png, tmp_path,
     meta = json.loads((tmp_path / "out.png.json").read_text())
     assert meta["source_sha256"] == hashlib.sha256(data).hexdigest()
     assert meta["sha256"] == hashlib.sha256(fitted_png).hexdigest()
+
+
+# --- partial results when a later --n call fails (issue #97) -------------------
+
+QUOTA_ERROR = "imagine: gemini 429 for gemini-2.5-flash-image: quota exceeded"
+
+
+def _png(index):
+    """PNG bytes that differ per index, so a file can be traced to the call that returned it."""
+    return PNG[:-1] + bytes([index])
+
+
+def _quota_error():
+    """The error `fetch` raises for a final 429: a SystemExit carrying the message."""
+    return SystemExit(QUOTA_ERROR)
+
+
+def _per_call(*replies):
+    """A `gemini.generate` double: call i answers with replies[i], an image list, or raises it."""
+    pending = iter(replies)
+
+    def _generate(*a, **k):
+        reply = next(pending)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    return _generate
+
+
+def _written(*images):
+    """The sidecar that goes with each image, sorted with it: the complete content of a directory."""
+    return sorted(f"{image}{suffix}" for image in images for suffix in ("", ".json"))
+
+
+def test_later_call_failure_keeps_the_images_already_written(run, tmp_path, capsys):
+    """--n 4, call 3 fails: calls 1 and 2 are on disk with sidecars and on stdout; the run fails."""
+    with pytest.raises(SystemExit) as excinfo:
+        run(tmp_path / "out.png", _per_call([_png(1)], [_png(2)], _quota_error()), n=4)
+    cap = capsys.readouterr()
+    assert str(excinfo.value) == QUOTA_ERROR
+    assert cap.out.split() == [str(tmp_path / "out-1.png"), str(tmp_path / "out-2.png")]
+    assert sorted(p.name for p in tmp_path.iterdir()) == _written("out-1.png", "out-2.png")
+    for index in (1, 2):
+        image = tmp_path / f"out-{index}.png"
+        assert image.read_bytes() == _png(index)
+        assert _sidecar(tmp_path, f"out-{index}.png")["sha256"] == hashlib.sha256(_png(index)).hexdigest()
+    assert cap.err == "imagine: 2 of 4 images written\n"
+
+
+def test_later_call_failure_json_stdout_is_one_array_of_the_written_records(run, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        run(tmp_path / "out.png", _per_call([_png(1)], [_png(2)], _quota_error()), n=4, json_out=True)
+    cap = capsys.readouterr()
+    records = json.loads(cap.out)
+    assert [r["path"] for r in records] == [str(tmp_path / "out-1.png"), str(tmp_path / "out-2.png")]
+    assert set(records[0]) == BASE_RECORD_KEYS | {"params", "path"}
+    assert cap.err == "imagine: 2 of 4 images written\n"
+
+
+@pytest.mark.parametrize("json_out", [False, True])
+def test_first_call_failure_writes_nothing_and_is_unchanged(run, tmp_path, capsys, json_out):
+    with pytest.raises(SystemExit) as excinfo:
+        run(tmp_path / "out.png", _per_call(_quota_error()), n=4, json_out=json_out)
+    cap = capsys.readouterr()
+    assert str(excinfo.value) == QUOTA_ERROR
+    assert cap.out == "" and cap.err == ""
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("json_out", [False, True])
+def test_successful_n_run_keeps_today_output(run, tmp_path, capsys, json_out):
+    """Negative control: --n 3 succeeding names, records and streams exactly as before."""
+    paths = [str(tmp_path / f"out-{i}.png") for i in (1, 2, 3)]
+    assert run(tmp_path / "out.png", _per_call([_png(1)], [_png(2)], [_png(3)]), n=3, json_out=json_out) == 0
+    cap = capsys.readouterr()
+    reported = [r["path"] for r in json.loads(cap.out)] if json_out else cap.out.split()
+    assert reported == paths
+    assert cap.err == ""
+    assert sorted(p.name for p in tmp_path.iterdir()) == _written("out-1.png", "out-2.png", "out-3.png")
+    for index in (1, 2, 3):
+        assert (tmp_path / f"out-{index}.png").read_bytes() == _png(index)
+
+
+@pytest.mark.parametrize("n, expected", [
+    (1, ["out-1.png", "out-2.png"]),
+    (2, ["out-1.png", "out-2.png", "out-3.png", "out-4.png"]),
+])
+def test_calls_returning_two_images_get_distinct_names(run, tmp_path, capsys, n, expected):
+    assert run(tmp_path / "out.png", _per_call([_png(1), _png(2)], [_png(3), _png(4)]), n=n) == 0
+    assert capsys.readouterr().out.split() == [str(tmp_path / name) for name in expected]
+    assert sorted(p.name for p in tmp_path.iterdir()) == _written(*expected)
+
+
+def test_written_count_is_images_not_calls(run, tmp_path, capsys):
+    """One call returning two images counts as two written when the next call fails."""
+    with pytest.raises(SystemExit):
+        run(tmp_path / "out.png", _per_call([_png(1), _png(2)], _quota_error()), n=2)
+    assert capsys.readouterr().err == "imagine: 2 of 2 images written\n"
+
+
+def test_default_names_for_n_run_share_one_stamp_and_number_from_one(run, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert run(None, _per_call([_png(1)], [_png(2)]), n=2) == 0
+    written = [Path(line) for line in capsys.readouterr().out.split()]
+    assert [re.sub(r"\d{8}-\d{6}", "STAMP", str(path)) for path in written] == [
+        "tiny-red-dot-STAMP-1.png", "tiny-red-dot-STAMP-2.png",
+    ]
+    assert len({path.name.rsplit("-", 1)[0] for path in written}) == 1
+    for path in written:
+        assert path.read_bytes() == _png(int(path.stem.rsplit("-", 1)[1]))
+
+
+def test_later_call_error_that_is_not_a_systemexit_keeps_the_images_too(run, tmp_path, capsys):
+    """A malformed response raises a plain exception; files and stdout stay complete, the error still propagates."""
+    with pytest.raises(ValueError, match="bad base64"):
+        run(tmp_path / "out.png", _per_call([_png(1)], [_png(2)], ValueError("bad base64")), n=3, json_out=True)
+    cap = capsys.readouterr()
+    assert [r["path"] for r in json.loads(cap.out)] == [str(tmp_path / "out-1.png"), str(tmp_path / "out-2.png")]
+    assert cap.err == "imagine: 2 of 3 images written\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == _written("out-1.png", "out-2.png")
+
+
+def test_edit_keeps_the_image_when_the_later_call_fails(tmp_path, capsys, monkeypatch):
+    """`edit` routes through _generate, so a partial batch is kept there too."""
+    (tmp_path / "in.png").write_bytes(PNG)
+    monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
+    monkeypatch.setattr(cli.gemini, "generate", _per_call([_png(1)], _quota_error()))
+    with pytest.raises(SystemExit):
+        cli.main(["edit", str(tmp_path / "in.png"), "brighten",
+                  "--out", str(tmp_path / "out.png"), "--n", "2"])
+    cap = capsys.readouterr()
+    assert cap.out == f"{tmp_path / 'out-1.png'}\n"
+    assert cap.err == "imagine: 1 of 2 images written\n"
+    assert _sidecar(tmp_path, "out-1.png")["prompt"] == "brighten"
+
+
+def _gen_in_child(tmp_path, fail_at, *options):
+    """`gen --n 4` in a fresh interpreter, with `gemini.generate` failing on call `fail_at`."""
+    script = textwrap.dedent(f"""\
+        import sys
+        from imagine import cli
+        PNG = b"\\x89PNG\\r\\n\\x1a\\n" + b"\\x00" * 8
+        calls = 0
+
+        def generate(*a, **k):
+            global calls
+            calls += 1
+            if calls == {fail_at}:
+                raise SystemExit({QUOTA_ERROR!r})
+            return [PNG[:-1] + bytes([calls])]
+
+        cli.config.gemini_key = lambda: "fake"
+        cli.gemini.generate = generate
+        raise SystemExit(cli.main(sys.argv[1:]))
+        """)
+    argv = ["gen", "tiny red dot", "--out", "out.png", "--n", "4", *options]
+    return subprocess.run([sys.executable, "-c", script, *argv], cwd=tmp_path,
+                          capture_output=True, text=True, check=False)
+
+
+def test_gen_process_reports_the_written_count_then_the_error_and_exits_nonzero(tmp_path):
+    """What a shell sees: the interpreter prints the SystemExit message after the summary."""
+    proc = _gen_in_child(tmp_path, 3)
+    assert proc.returncode == 1
+    assert proc.stdout.split() == ["out-1.png", "out-2.png"]
+    assert proc.stderr.splitlines() == ["imagine: 2 of 4 images written", QUOTA_ERROR]
+    assert sorted(p.name for p in tmp_path.iterdir()) == _written("out-1.png", "out-2.png")
+
+
+def test_gen_process_json_partial_run_prints_one_array(tmp_path):
+    proc = _gen_in_child(tmp_path, 3, "--json")
+    assert proc.returncode == 1
+    assert [r["path"] for r in json.loads(proc.stdout)] == ["out-1.png", "out-2.png"]
+    assert proc.stderr.splitlines() == ["imagine: 2 of 4 images written", QUOTA_ERROR]
+
+
+def test_gen_process_first_call_failure_keeps_todays_streams_and_exit(tmp_path):
+    proc = _gen_in_child(tmp_path, 1)
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert proc.stderr == QUOTA_ERROR + "\n"
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- a corrected name never replaces a file (issue #96) ---

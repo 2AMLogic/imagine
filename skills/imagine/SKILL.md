@@ -51,6 +51,13 @@ one JSON metadata array when `--json` is set (each record carries `path`;
 stderr is diagnostics only). Then branch on the sidecar `format`
 (`png|jpeg|webp|unknown`) / `mime` rather than the extension you asked for.
 
+**A failed `--n` batch keeps what it already wrote.** Each image is written as
+its call returns, so when a later call fails the command exits nonzero but
+every path it printed is on disk with its sidecar (stderr says
+`imagine: <written> of <n> images written` before the error). Keep those; give
+a follow-up run for the missing images a different `-o`, since numbering starts
+at `-1` again.
+
 **Overwriting:** a corrected name never replaces anything. If `out.jpg` or
 `out.jpg.json` is already there (your input image included), the result goes to
 the next free name (`out-1.jpg`, `out-2.jpg`, ...), so an older `out.jpg` is
