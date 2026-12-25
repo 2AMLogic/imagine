@@ -85,11 +85,15 @@ Every image `imagine` writes is half of a pair: next to it sits a JSON sidecar r
 | `source_sha256` | string | hex SHA-256 of the source bytes before fitting |
 | `sha256` | string | hex SHA-256 of the written bytes |
 | `created` | string | local timestamp, `YYYY-MM-DDTHH:MM:SS+HHMM` |
-| `source_record` | object or null | the four fields below when the source sidecar contains a JSON object, otherwise `null` |
+| `source_record` | object or null | the four fields below, taken from the source sidecar, or `null` (see `fit` `source_record`) |
 
 ### `fit` `source_record`
 
-`gen` and `edit` write all four source fields as strings. For any source sidecar containing a JSON object, `fit` copies each value verbatim, preserving its JSON type, and uses `null` for each missing key.
+`gen` and `edit` write all four source fields as strings. What `fit` records depends on the source sidecar:
+
+- **A `fit` sidecar** (`operation` is `fit`): its `source_record` is carried forward unchanged, so fitting a fitted image keeps the original generation fields however many times it is repeated. If that value is not an object (`null`, missing or malformed), `source_record` is `null`. `source` and `source_sha256` still describe the immediate source.
+- **Any other JSON object**: each value is copied verbatim, preserving its JSON type, with `null` for each missing key.
+- **No sidecar, or one that is not a JSON object**: `source_record` is `null`.
 
 | Key | Type | Value |
 |---|---|---|

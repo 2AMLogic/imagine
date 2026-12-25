@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Fix:** `fit` on an image that `fit` produced now carries the source
+  sidecar's `source_record` forward, so two-step packaging (resize, then
+  compress) keeps the original `prompt`, `provider`, `model` and `alias`. It
+  used to record all four as `null`. A `fit` source whose `source_record` is
+  `null`, missing or not an object now gives `null`. Sidecars that have already
+  lost the data are not repaired.
 - **Fix:** a `fit` that fails — the `--max-kb` budget cannot be met, or `magick`
   errors — now leaves the destination unchanged. It used to overwrite it first,
   so an in-place fit that missed its budget destroyed the source (left at 32
