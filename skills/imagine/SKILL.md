@@ -58,6 +58,12 @@ every path it printed is on disk with its sidecar (stderr says
 a follow-up run for the missing images a different `-o`, since numbering starts
 at `-1` again.
 
+**Overwriting:** a corrected name never replaces anything. If `out.jpg` or
+`out.jpg.json` is already there (your input image included), the result goes to
+the next free name (`out-1.jpg`, `out-2.jpg`, ...), so an older `out.jpg` is
+not the new image. A name that needs no correction is overwritten as usual
+(`imagine edit a.jpg "..." -o a.jpg` edits in place on a JPEG response).
+
 There is no `--steps` flag; pass step counts through the provider passthrough,
 e.g. `--param steps=4`.
 

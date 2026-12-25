@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -79,6 +80,19 @@ def _actual_path(path: Path, fmt: str) -> Path:
 def _sidecar_path(image: Path) -> Path:
     """The JSON sidecar paired with an image: foo.png -> foo.png.json."""
     return image.with_suffix(image.suffix + ".json")
+
+
+def _free_path(path: Path) -> Path:
+    """path, or else the first of <stem>-1, <stem>-2, ... that is free.
+
+    Free means nothing is at the image name or at its sidecar name. A symlink
+    counts even when it dangles, so a write never goes through one.
+    """
+    candidate, n = path, 0
+    while os.path.lexists(candidate) or os.path.lexists(_sidecar_path(candidate)):
+        n += 1
+        candidate = path.with_name(f"{path.stem}-{n}{path.suffix}")
+    return candidate
 
 
 def _write_sidecar(image: Path, record: dict) -> None:
@@ -180,9 +194,14 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
     def _write(data: bytes, requested: Path) -> None:
         fmt = _sniff_format(data)
         path = _actual_path(requested, fmt)
-        if path != requested:
-            print(f"imagine: provider returned {fmt.upper()}; wrote {path}", file=sys.stderr)
+        # Before looking for a free name: "new/../a.jpg" only resolves once "new" exists.
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path != requested:
+            # Nobody asked for this name, so never replace what is already there.
+            corrected, path = path, _free_path(path)
+            taken = f" ({corrected} is taken)" if path != corrected else ""
+            print(f"imagine: provider returned {fmt.upper()}; wrote {path}{taken}",
+                  file=sys.stderr)
         path.write_bytes(data)
         record = {
             "tool": f"imagine {__version__}",

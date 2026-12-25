@@ -669,3 +669,121 @@ def test_gen_process_first_call_failure_keeps_todays_streams_and_exit(tmp_path):
     assert proc.stdout == ""
     assert proc.stderr == QUOTA_ERROR + "\n"
     assert list(tmp_path.iterdir()) == []
+
+
+# --- a corrected name never replaces a file (issue #96) ---
+
+SOURCE = JPEG + b"the original photo"
+
+
+@pytest.fixture
+def edit(monkeypatch):
+    """`edit` with a stubbed provider that returns JPEG bytes."""
+    def _edit(image, out, *extra):
+        monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
+        monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [JPEG])
+        return cli.main(["edit", str(image), "recolor", "-o", str(out), *extra])
+    return _edit
+
+
+def test_corrected_name_does_not_overwrite_the_source(edit, tmp_path, capsys):
+    src = tmp_path / "photo.jpg"
+    src.write_bytes(SOURCE)
+    assert edit(src, tmp_path / "photo.png", "--json") == 0
+    assert src.read_bytes() == SOURCE
+    assert not (tmp_path / "photo.jpg.json").exists()
+    real = tmp_path / "photo-1.jpg"
+    assert real.read_bytes() == JPEG
+    cap = capsys.readouterr()
+    assert [r["path"] for r in json.loads(cap.out)] == [str(real)]
+    assert f"wrote {real} ({src} is taken)" in cap.err
+    assert _sidecar(tmp_path, "photo-1.jpg")["refs"] == [str(src)]
+
+
+def test_corrected_name_leaves_unrelated_image_and_sidecar(run, tmp_path, capsys):
+    logo, sidecar = tmp_path / "logo.jpg", tmp_path / "logo.jpg.json"
+    logo.write_bytes(SOURCE)
+    sidecar.write_text('{"prompt": "earlier"}')
+    assert run(tmp_path / "logo.png", [JPEG]) == 0
+    assert logo.read_bytes() == SOURCE
+    assert sidecar.read_text() == '{"prompt": "earlier"}'
+    assert capsys.readouterr().out == f"{tmp_path / 'logo-1.jpg'}\n"
+    assert (tmp_path / "logo-1.jpg").read_bytes() == JPEG
+    assert (tmp_path / "logo-1.jpg.json").is_file()
+
+
+def test_free_name_has_neither_image_nor_sidecar(run, tmp_path):
+    (tmp_path / "out.jpg.json").write_text("orphan 0")
+    (tmp_path / "out-1.jpg").write_bytes(SOURCE)
+    (tmp_path / "out-2.jpg.json").write_text("orphan 2")
+    assert run(tmp_path / "out.png", [JPEG]) == 0
+    assert (tmp_path / "out-3.jpg").read_bytes() == JPEG
+    assert (tmp_path / "out.jpg.json").read_text() == "orphan 0"
+    assert (tmp_path / "out-1.jpg").read_bytes() == SOURCE
+    assert (tmp_path / "out-2.jpg.json").read_text() == "orphan 2"
+    assert not (tmp_path / "out.jpg").exists()
+
+
+def test_symlink_to_the_input_is_not_written_through(edit, tmp_path):
+    src = tmp_path / "original.jpg"
+    src.write_bytes(SOURCE)
+    (tmp_path / "out.jpg").symlink_to(src)
+    assert edit(src, tmp_path / "out.png") == 0
+    assert src.read_bytes() == SOURCE
+    assert (tmp_path / "out.jpg").is_symlink()
+    assert (tmp_path / "out-1.jpg").read_bytes() == JPEG
+
+
+@pytest.mark.parametrize("link", ["out.jpg", "out.jpg.json"])
+def test_dangling_symlink_is_not_written_through(run, tmp_path, link):
+    target = tmp_path / "elsewhere"
+    (tmp_path / link).symlink_to(target)
+    assert run(tmp_path / "out.png", [JPEG]) == 0
+    assert not target.exists()
+    assert (tmp_path / "out-1.jpg").read_bytes() == JPEG
+
+
+def test_input_reached_through_a_directory_not_yet_made(edit, tmp_path):
+    src = tmp_path / "photo.jpg"
+    src.write_bytes(SOURCE)
+    assert edit(src, tmp_path / "new" / ".." / "photo.png") == 0
+    assert src.read_bytes() == SOURCE
+    assert (tmp_path / "photo-1.jpg").read_bytes() == JPEG
+
+
+def test_n_corrected_names_do_not_collide(tmp_path, capsys, monkeypatch):
+    (tmp_path / "out-1.jpg").write_bytes(SOURCE)
+    (tmp_path / "out-2.jpg").write_bytes(SOURCE)
+    first, second = JPEG + b"1", JPEG + b"2"
+    responses = iter([[first], [second]])
+    monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
+    monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: next(responses))
+    assert cli.main(_gen_argv(tmp_path / "out.png", n=2)) == 0
+    assert capsys.readouterr().out.split() == [
+        str(tmp_path / "out-1-1.jpg"), str(tmp_path / "out-2-1.jpg")
+    ]
+    assert (tmp_path / "out-1.jpg").read_bytes() == SOURCE
+    assert (tmp_path / "out-2.jpg").read_bytes() == SOURCE
+    assert (tmp_path / "out-1-1.jpg").read_bytes() == first
+    assert (tmp_path / "out-2-1.jpg").read_bytes() == second
+
+
+def test_repeated_run_keeps_both_results(run, tmp_path):
+    run(tmp_path / "out.png", [JPEG + b"1"])
+    run(tmp_path / "out.png", [JPEG + b"2"])
+    assert (tmp_path / "out.jpg").read_bytes() == JPEG + b"1"
+    assert (tmp_path / "out-1.jpg").read_bytes() == JPEG + b"2"
+
+
+@pytest.mark.parametrize("name", ["a.jpg", "a.jpeg"])
+def test_exact_name_still_overwrites(edit, tmp_path, capsys, name):
+    """An in-place edit: the user typed the name and it needs no correction."""
+    src = tmp_path / name
+    src.write_bytes(SOURCE)
+    src.with_name(name + ".json").write_text("old")
+    assert edit(src, src) == 0
+    assert src.read_bytes() == JPEG
+    assert _sidecar(tmp_path, name)["format"] == "jpeg"
+    cap = capsys.readouterr()
+    assert cap.out == f"{src}\n"
+    assert cap.err == ""
