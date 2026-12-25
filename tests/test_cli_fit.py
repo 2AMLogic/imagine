@@ -93,7 +93,7 @@ INVALID_FIT_OPTIONS = [
 
 def _fake_magick(monkeypatch, installed):
     """Fake ImageMagick below `fit`: `magick` is found only when `installed`, and
-    every run writes its destination itself — never its parent directory.
+    every run writes its output file itself — never its parent directory.
     Returns the commands run."""
     calls = []
     monkeypatch.setattr(postprocess.shutil, "which",
@@ -130,9 +130,11 @@ def test_fit_creates_missing_output_directory(monkeypatch, tmp_path, capsys):
     dest = out_dir / "out.png"
     calls = _fake_magick(monkeypatch, installed=True)
     assert cli.main(["fit", str(src), "-o", str(dest), "--size", "64x64"]) == 0
+    output = Path(calls[0][-1])
+    assert output.suffix == ".png" and output.parent.parent == out_dir
     assert calls == [[
         "magick", str(src), "-background", "none", "-resize", "64x64",
-        "-gravity", "center", "-extent", "64x64", str(dest),
+        "-gravity", "center", "-extent", "64x64", str(output),
     ]]
     captured = capsys.readouterr()
     assert captured.out == str(dest) + "\n"
