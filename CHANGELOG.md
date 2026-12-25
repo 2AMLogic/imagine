@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Fix:** a `fit` that fails — the `--max-kb` budget cannot be met, or `magick`
+  errors — now leaves the destination unchanged. It used to overwrite it first,
+  so an in-place fit that missed its budget destroyed the source (left at 32
+  colours, beside a sidecar still describing the original), and a fit to a new
+  path left an over-budget file behind. The work is done in a temporary
+  directory beside the destination and renamed over it only on success; a
+  symlink destination stays a symlink and an existing file keeps its permission
+  bits. The directory holding the destination must therefore be writable.
+- Each `--max-kb` colour step now quantizes the resized full-colour image
+  instead of the previous step's output, so dithering no longer compounds.
+
 ## 0.2.0
 
 - **Behaviour change:** invalid numeric options are now rejected up front with
