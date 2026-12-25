@@ -50,6 +50,12 @@ one JSON metadata array when `--json` is set (each record carries `path`;
 stderr is diagnostics only). Then branch on the sidecar `format`
 (`png|jpeg|webp|unknown`) / `mime` rather than the extension you asked for.
 
+**Overwriting:** a corrected name never replaces anything. If `out.jpg` or
+`out.jpg.json` is already there (your input image included), the result goes to
+the next free name (`out-1.jpg`, `out-2.jpg`, ...), so an older `out.jpg` is
+not the new image. A name that needs no correction is overwritten as usual
+(`imagine edit a.jpg "..." -o a.jpg` edits in place on a JPEG response).
+
 There is no `--steps` flag; pass step counts through the provider passthrough,
 e.g. `--param steps=4`.
 
