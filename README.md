@@ -44,6 +44,13 @@ One key per provider, resolved from (in order) the process environment, `~/.conf
 
 Every image `imagine` writes is half of a pair: next to it sits a JSON sidecar recording where the bytes came from (`foo.png` → `foo.png.json`). The pair is the artifact; downstream workflows (Anvil threads, brand repos) should move them together. The tables below are the complete key list for each record. `tests/test_sidecar_contract.py` parses them and compares them with records the CLI writes, so the CLI and this section change together.
 
+**File names and overwriting.** `-o` is a stem hint: nothing is transcoded, so when the provider's format does not match the extension, the extension is corrected (`-o out.png` writes `out.jpg` for a JPEG response). The same applies to the names `imagine` derives itself (the `--n` suffixes and the default `<prompt-slug>-<stamp>.png`).
+
+- **A corrected name never replaces anything.** If the image or its `.json` sidecar is already there — an input image, an earlier result, a symlink — the output goes to the next free name (`out-1.jpg`, `out-2.jpg`, …). Running the same `-o out.png` command twice with JPEG responses keeps both results.
+- **A name that needs no correction is overwritten**, so `imagine edit a.jpg "…" -o a.jpg` edits in place when the provider returns JPEG.
+
+Always take the written path from stdout or `--json`.
+
 ### `gen` / `edit` sidecar (`<image>.json`)
 
 | Key | Type | Value |

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Fix (behaviour change):** `gen` / `edit` no longer overwrite a file under a
+  name you did not ask for. When the extension is corrected to the provider's
+  format and the image or sidecar at that name already exists, the output goes
+  to the next free name (`photo-1.jpg`, `photo-2.jpg`, …). Before,
+  `edit photo.jpg "..." -o photo.png` with a JPEG response replaced the source
+  photo. Running the same `-o out.png` command twice with JPEG responses now
+  keeps both results, instead of the second replacing `out.jpg`. A name that
+  needs no correction is still overwritten.
 - **Fix:** `fit` on an image that `fit` produced now carries the source
   sidecar's `source_record` forward, so two-step packaging (resize, then
   compress) keeps the original `prompt`, `provider`, `model` and `alias`. It
