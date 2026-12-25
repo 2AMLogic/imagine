@@ -305,6 +305,60 @@ def test_fit_source_record_missing_keys_are_null(fit_calls, tmp_path):
     }
 
 
+# --- fit of a fit keeps the generation record (issue #99) ---
+
+
+@pytest.mark.parametrize("in_place", [True, False], ids=["in-place", "separate-files"])
+def test_fit_of_fit_keeps_the_generation_record(fit_calls, monkeypatch, tmp_path, in_place):
+    monkeypatch.setattr(cli.config, "gemini_key", lambda: "fake")
+    monkeypatch.setattr(cli.gemini, "generate", lambda *a, **k: [PNG])
+    src = tmp_path / "logo.png"
+    assert cli.main(["gen", "tiny red dot", "-o", str(src)]) == 0
+    gen_record = _sidecar(tmp_path, "logo.png")
+    expected = {k: gen_record[k] for k in ("prompt", "provider", "model", "alias")}
+
+    first = src if in_place else tmp_path / "sized.png"
+    second = src if in_place else tmp_path / "packed.png"
+    assert cli.main(["fit", str(src), "--size", "10x10", "-o", str(first)]) == 0
+    first_record = _sidecar(tmp_path, first.name)
+    assert cli.main(["fit", str(first), "--max-kb", "30", "-o", str(second)]) == 0
+    second_record = _sidecar(tmp_path, second.name)
+
+    assert second_record["source_record"] == expected
+    # The other fields still describe the immediate source.
+    assert second_record["source"] == str(first)
+    assert second_record["source_sha256"] == first_record["sha256"]
+
+
+def test_fit_three_chained_fits_match_one(fit_calls, tmp_path):
+    src = tmp_path / "a.png"
+    src.write_bytes(PNG)
+    (tmp_path / "a.png.json").write_text(json.dumps({
+        "prompt": "a tiny red dot", "provider": "gemini",
+        "model": "gemini-2.5-flash-image", "alias": "nano-banana",
+    }))
+    chain = [src] + [tmp_path / f"fit{i}.png" for i in (1, 2, 3)]
+    for source, dest in zip(chain, chain[1:]):
+        assert cli.main(["fit", str(source), "-o", str(dest)]) == 0
+    records = [_sidecar(tmp_path, p.name)["source_record"] for p in chain[1:]]
+    assert records[0]["prompt"] == "a tiny red dot"
+    assert records[2] == records[1] == records[0]
+
+
+@pytest.mark.parametrize("nested", [
+    {"source_record": None},
+    {"source_record": "a tiny red dot"},
+    {"source_record": ["a tiny red dot"]},
+    {},
+], ids=["null", "string", "list", "absent"])
+def test_fit_of_fit_without_a_usable_source_record_writes_null(fit_calls, tmp_path, nested):
+    src = tmp_path / "once.png"
+    src.write_bytes(PNG)
+    (tmp_path / "once.png.json").write_text(json.dumps({"operation": "fit", **nested}))
+    assert cli.main(["fit", str(src)]) == 0
+    assert _sidecar(tmp_path, "once-fit.png")["source_record"] is None
+
+
 def test_fit_explicit_out_sidecar_next_to_dest(fit_calls, fitted_png, tmp_path):
     src = tmp_path / "in.png"
     src.write_bytes(PNG)

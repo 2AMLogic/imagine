@@ -321,7 +321,12 @@ def cmd_fit(args: argparse.Namespace) -> int:
         except (OSError, ValueError):
             meta = None
         if isinstance(meta, dict):
-            source_record = {k: meta.get(k) for k in ("prompt", "provider", "model", "alias")}
+            if meta.get("operation") == "fit":
+                # A fit record holds the generation fields one level down.
+                carried = meta.get("source_record")
+                source_record = carried if isinstance(carried, dict) else None
+            else:
+                source_record = {k: meta.get(k) for k in ("prompt", "provider", "model", "alias")}
     record = {
         "tool": f"imagine {__version__}",
         "operation": "fit",
