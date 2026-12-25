@@ -64,11 +64,13 @@ Every image `imagine` writes is half of a pair: next to it sits a JSON sidecar r
 
 ### `gen` / `edit` `--json` records
 
-`gen` / `edit` use two streams. **stdout is the machine stream**: without `--json` it carries one written-image path per line; with `--json` it carries exactly one JSON array of metadata records. **stderr is diagnostics only** — applicability notes, format-fallback notes, retry lines — so `json.loads(stdout)` succeeds on any successful run, whatever stderr says. Each record has every key in the sidecar table above, plus:
+`gen` / `edit` use two streams. **stdout is the machine stream**: without `--json` it carries one written-image path per line; with `--json` it carries exactly one JSON array of metadata records. **stderr is diagnostics only** — applicability notes, format-fallback notes, retry lines, the partial-batch report — so `json.loads(stdout)` succeeds on any successful run and on any failed run that got as far as writing an image, whatever stderr says. Each record has every key in the sidecar table above, plus:
 
 | Key | Type | Value |
 |---|---|---|
 | `path` | string | path of the written image |
+
+Each image is written, with its sidecar, as soon as its provider call returns, so a run is not all-or-nothing. If a call in an `--n` batch fails, the images already written stay where they are, their path lines (or, under `--json`, one array holding exactly their records) are already on stdout, stderr reports `imagine: <written> of <n> images written` ahead of the provider's error, and the exit code is nonzero. A failure before any image is written prints nothing on stdout, as before. Names never depend on how a run ends: with `--n` above 1, or when a call returns more than one image, files are numbered from `-1` in the order written (`out-1.png`, `out-2.png`, …); with `--n 1` a single returned image keeps the plain name.
 
 ### `fit` sidecar (`<dest>.json`)
 

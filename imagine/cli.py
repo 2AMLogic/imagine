@@ -35,17 +35,16 @@ def _parse_params(pairs: list[str]) -> dict:
     return params
 
 
-def _out_paths(out: str | None, prompt: str, count: int) -> list[Path]:
+def _out_base(out: str | None, prompt: str) -> Path:
+    """The name of a run's single image: -o as given, else <prompt-slug>-<stamp>.png."""
     if out:
-        base = Path(out)
-        if count == 1:
-            return [base]
-        return [base.with_name(f"{base.stem}-{i + 1}{base.suffix or '.png'}") for i in range(count)]
-    stem = _slug(prompt)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    if count == 1:
-        return [Path(f"{stem}-{stamp}.png")]
-    return [Path(f"{stem}-{stamp}-{i + 1}.png") for i in range(count)]
+        return Path(out)
+    return Path(f"{_slug(prompt)}-{time.strftime('%Y%m%d-%H%M%S')}.png")
+
+
+def _numbered(base: Path, index: int) -> Path:
+    """The index-th image of a run that writes several: foo.png -> foo-<index>.png."""
+    return base.with_name(f"{base.stem}-{index}{base.suffix or '.png'}")
 
 
 # format -> (canonical extension, mime, extensions accepted as already correct)
@@ -176,31 +175,9 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
     for note in _applicability_notes(model, args, image_size, width, params):
         print(f"imagine: note: {note}", file=sys.stderr)
 
-    batches: list[bytes] = []
-    for _ in range(args.n):
-        if model.provider == "gemini":
-            key = config.gemini_key()
-            if not key:
-                _, hint = _gemini_missing()
-                raise SystemExit(f"imagine: Gemini credentials not found; {hint}")
-            batches.extend(gemini.generate(
-                model.model_id, prompt, key, refs=refs,
-                aspect_ratio=args.ar, image_size=image_size, retry=not args.no_retry,
-            ))
-        else:
-            token, account_id = config.cloudflare_credentials(args.cf_account)
-            if not token or not account_id:
-                _, hint = _cloudflare_missing(config.cloudflare_accounts())
-                raise SystemExit(f"imagine: Cloudflare credentials not found; {hint}")
-            batches.extend(cf.generate(
-                model.model_id, prompt, token, account_id, refs=refs,
-                width=width, height=height, params=params,
-                body_format=model.body_format, retry=not args.no_retry,
-            ))
+    records: list[dict] = []
 
-    outputs = _out_paths(args.out, prompt, len(batches))
-    records = []
-    for requested, data in zip(outputs, batches):
+    def _write(data: bytes, requested: Path) -> None:
         fmt = _sniff_format(data)
         path = _actual_path(requested, fmt)
         if path != requested:
@@ -226,6 +203,41 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
         records.append({"path": str(path), **record})
         if not args.json:
             print(path)
+
+    base = None
+    try:
+        for _ in range(args.n):
+            if model.provider == "gemini":
+                key = config.gemini_key()
+                if not key:
+                    _, hint = _gemini_missing()
+                    raise SystemExit(f"imagine: Gemini credentials not found; {hint}")
+                images = gemini.generate(
+                    model.model_id, prompt, key, refs=refs,
+                    aspect_ratio=args.ar, image_size=image_size, retry=not args.no_retry,
+                )
+            else:
+                token, account_id = config.cloudflare_credentials(args.cf_account)
+                if not token or not account_id:
+                    _, hint = _cloudflare_missing(config.cloudflare_accounts())
+                    raise SystemExit(f"imagine: Cloudflare credentials not found; {hint}")
+                images = cf.generate(
+                    model.model_id, prompt, token, account_id, refs=refs,
+                    width=width, height=height, params=params,
+                    body_format=model.body_format, retry=not args.no_retry,
+                )
+            if base is None:
+                base = _out_base(args.out, prompt)
+            single = args.n == 1 and len(images) == 1
+            for data in images:
+                _write(data, base if single else _numbered(base, len(records) + 1))
+    except (SystemExit, Exception):
+        if not records:
+            raise
+        print(f"imagine: {len(records)} of {args.n} images written", file=sys.stderr)
+        if args.json:
+            print(json.dumps(records, indent=2))
+        raise
     if args.json:
         print(json.dumps(records, indent=2))
     return 0

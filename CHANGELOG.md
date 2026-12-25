@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Behaviour change:** `gen` / `edit` now write each image and its sidecar as
+  soon as its provider call returns, instead of after every call of an `--n`
+  batch has succeeded. A call failing partway through a batch used to throw
+  away the images already returned, although each had been billed; they now
+  stay on disk with their stdout path lines, under `--json` stdout still
+  carries one array holding exactly their records, stderr reports
+  `imagine: <written> of <n> images written` ahead of the provider's error,
+  and the exit code stays nonzero. A failure before the first image is
+  written is unchanged: no files, the same message, the same exit code.
+  File names no longer depend on how the run ends: with `--n` above 1 they
+  are numbered from `-1` in the order written, as before, and `--n 1` still
+  gives a single returned image the plain name, so the names, records and
+  streams of a fully successful run are unchanged.
 ## 0.2.0
 
 - **Behaviour change:** invalid numeric options are now rejected up front with
