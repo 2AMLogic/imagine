@@ -4,6 +4,17 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ## Entries
 
+### 2026-12-25
+
+- **PR #102**: fix: keep the images already written when a later --n call fails
+- **PR #104**: fix: never overwrite a file under a corrected output name
+- **PR #103**: fix: keep the prompt and model when fit runs on a fit output
+- **PR #101**: fix: leave the destination unchanged when fit cannot meet --max-kb
+- **Issue #97** (closed): Keep the images already returned when a later call in a --n batch fails
+- **Issue #96** (closed): Do not overwrite the source image when the output extension is corrected to match the provider's format
+- **Issue #99** (closed): Keep the prompt and model when fit runs on an image that fit already produced
+- **Issue #98** (closed): Leave the destination unchanged when fit cannot meet --max-kb: an in-place fit destroys the source
+
 ### 2026-12-24
 
 - **PR #94**: chore(release): prepare 0.2.0 — changelog entries, VERSION bump, changelog/version test
