@@ -55,7 +55,7 @@ def test_contain_png_args(tmp_path, monkeypatch, size):
     calls = _fake_magick(monkeypatch, 100, 100)
     postprocess.fit(src, dest, size=size)
     assert calls == [[
-        "magick", str(src), "-background", "none", "-resize", "320x132",
+        "magick", str(src), "-auto-orient", "-background", "none", "-resize", "320x132",
         "-gravity", "center", "-extent", "320x132", _output_for(calls[0], dest),
     ]]
 
@@ -68,7 +68,7 @@ def test_cover_args_have_no_background(tmp_path, monkeypatch, size):
     calls = _fake_magick(monkeypatch, 100, 100)
     postprocess.fit(src, dest, size=size, mode="cover")
     assert calls == [[
-        "magick", str(src), "-resize", "320x132^",
+        "magick", str(src), "-auto-orient", "-resize", "320x132^",
         "-gravity", "center", "-extent", "320x132", _output_for(calls[0], dest),
     ]]
 
@@ -89,7 +89,7 @@ def test_contain_background_by_dest_suffix(tmp_path, monkeypatch):
         calls = _fake_magick(monkeypatch, 100, 100)
         postprocess.fit(src, dest, size="320x132")
         assert calls == [[
-            "magick", str(src), "-background", bg, "-resize", "320x132",
+            "magick", str(src), "-auto-orient", "-background", bg, "-resize", "320x132",
             "-gravity", "center", "-extent", "320x132", *flatten, _output_for(calls[0], dest),
         ]], f"{suffix}: {calls}"
 
@@ -101,7 +101,7 @@ def test_contain_no_suffix_dest_gets_alpha_remove(tmp_path, monkeypatch):
     calls = _fake_magick(monkeypatch, 100, 100)
     postprocess.fit(src, dest, size="320x132")
     assert calls == [[
-        "magick", str(src), "-background", "white", "-resize", "320x132",
+        "magick", str(src), "-auto-orient", "-background", "white", "-resize", "320x132",
         "-gravity", "center", "-extent", "320x132", "-alpha", "remove", _output_for(calls[0], dest),
     ]]
 
@@ -120,18 +120,18 @@ def test_contain_suffix_match_is_case_insensitive(tmp_path, monkeypatch):
         calls = _fake_magick(monkeypatch, 100, 100)
         postprocess.fit(src, dest, size="320x132")
         assert calls == [[
-            "magick", str(src), "-background", bg, "-resize", "320x132",
+            "magick", str(src), "-auto-orient", "-background", bg, "-resize", "320x132",
             "-gravity", "center", "-extent", "320x132", *flatten, _output_for(calls[0], dest),
         ]], f"{suffix}: {calls}"
 
 
-def test_plain_passthrough_without_size_or_budget(tmp_path, monkeypatch):
+def test_fit_without_size_or_budget_only_auto_orients(tmp_path, monkeypatch):
     src = tmp_path / "src.png"
     dest = tmp_path / "out.jpg"
     _patch_which(monkeypatch, "/usr/bin/magick")
     calls = _fake_magick(monkeypatch, 100, 100)
     postprocess.fit(src, dest)
-    assert calls == [["magick", str(src), _output_for(calls[0], dest)]]
+    assert calls == [["magick", str(src), "-auto-orient", _output_for(calls[0], dest)]]
 
 
 def test_under_budget_needs_no_extra_magick(tmp_path, monkeypatch):

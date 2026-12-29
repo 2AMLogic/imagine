@@ -133,7 +133,7 @@ def test_fit_creates_missing_output_directory(monkeypatch, tmp_path, capsys):
     output = Path(calls[0][-1])
     assert output.suffix == ".png" and output.parent.parent == out_dir
     assert calls == [[
-        "magick", str(src), "-background", "none", "-resize", "64x64",
+        "magick", str(src), "-auto-orient", "-background", "none", "-resize", "64x64",
         "-gravity", "center", "-extent", "64x64", str(output),
     ]]
     captured = capsys.readouterr()
