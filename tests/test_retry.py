@@ -309,3 +309,56 @@ def test_cli_no_retry_flag_parsed():
     cli._add_generation_options(p)
     assert p.parse_args(["--no-retry"]).no_retry is True
     assert p.parse_args([]).no_retry is False
+
+
+KEY = "SYNTHETIC_KEY_0123456789"
+ECHO = f"<html>x-goog-api-key: {KEY}</html>".encode()
+
+
+@pytest.mark.parametrize("outcomes", [
+    [FakeResp(ECHO)],
+    [http.client.BadStatusLine(f"x-goog-api-key: {KEY}")] * 3,
+    [urllib.error.HTTPError("u", 401, "no", {}, io.BytesIO(ECHO))],
+    [json.dumps({"promptFeedback": KEY}).encode()] * 2,
+])
+def test_echoed_key_is_redacted(script, capsys, outcomes):
+    script(*outcomes)
+    with pytest.raises(SystemExit) as exc:
+        gemini.generate("m", "p", KEY)
+    assert "[redacted]" in str(exc.value)
+    assert KEY not in str(exc.value) + capsys.readouterr().err
+
+
+@pytest.mark.parametrize("data", ["", None])
+def test_empty_image_data_fails_without_second_request(script, data):
+    body = json.dumps({"candidates": [{"content": {"parts": [
+        {"inlineData": {"mimeType": "image/png", "data": data}}]}}]}).encode()
+    calls, _ = script(body)
+    with pytest.raises(SystemExit, match="not valid base64"):
+        gemini.generate("m", "p", KEY, retry=False)
+    assert len(calls) == 1
+
+
+def test_timeout_reading_error_body_keeps_status_and_retries(script):
+    class Stalled(io.BytesIO):
+        def read(self, *args):
+            raise TimeoutError
+
+    calls, _ = script(*(urllib.error.HTTPError("u", 503, "busy", {}, Stalled())
+                        for _ in range(3)))
+    with pytest.raises(SystemExit) as exc:
+        run()
+    assert str(exc.value) == "imagine: gemini 503 for m: (error body unavailable: TimeoutError)"
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("reply, what", [
+    (b"<html></html>", "non-JSON"), (b"[]", "JSON that is not an object")])
+def test_check_rejects_unusable_success(script, reply, what):
+    script(reply)
+    assert gemini.check(KEY, "m").startswith(f"{what} reply ")
+
+
+def test_check_accepts_model_object(script):
+    script(b'{"name": "models/m"}')
+    assert gemini.check(KEY, "m") is None

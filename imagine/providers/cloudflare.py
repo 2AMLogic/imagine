@@ -10,7 +10,15 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from ._response import body_excerpt, decode_image, describe, error_body, load_json
+from ._response import (
+    BadReply,
+    decode_image,
+    describe,
+    error_body,
+    load_json,
+    parse_object,
+    reply_excerpt,
+)
 from ._retry import fetch
 
 API = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
@@ -106,7 +114,7 @@ def generate(
     if content_type.startswith("image/"):
         return [raw]
 
-    body = load_json(raw, content_type, provider="cloudflare", model_id=model_id)
+    body = load_json(raw, content_type, req, provider="cloudflare", model_id=model_id)
     result = body.get("result") or {}
     if isinstance(result, dict):
         if result.get("image"):
@@ -116,7 +124,7 @@ def generate(
                     for img in result["images"]]
     raise SystemExit(
         f"imagine: unrecognized cloudflare response shape for {model_id}: "
-        f"{json.dumps(body)[:2000]}"
+        f"{reply_excerpt(json.dumps(body), req, 2000)}"
     )
 
 
@@ -130,12 +138,13 @@ def check(token: str, account_id: str) -> str | None:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             raw, content_type = resp.read(), resp.headers.get("Content-Type", "")
+        body = parse_object(raw, content_type, req)
     except urllib.error.HTTPError as err:
-        return f"HTTP {err.code}: {error_body(err)[:300]}"
+        return f"HTTP {err.code}: {error_body(err, req, 300)}"
     except (OSError, http.client.HTTPException) as err:
-        return describe(err)
-    try:
-        body = json.loads(raw)
-    except ValueError:
-        return f"non-JSON reply ({content_type}): {body_excerpt(raw)}"
-    return None if body.get("success") else json.dumps(body.get("errors"))[:300]
+        return describe(err, req)
+    except BadReply as bad:
+        return str(bad)
+    if body.get("success"):
+        return None
+    return reply_excerpt(json.dumps(body.get("errors")), req, 300)

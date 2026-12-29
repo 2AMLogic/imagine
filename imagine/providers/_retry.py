@@ -58,8 +58,8 @@ def fetch(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.read(), resp.headers.get("Content-Type", "")
         except urllib.error.HTTPError as err:
-            detail = error_body(err)
-            final = SystemExit(f"imagine: {provider} {err.code} for {model_id}: {detail[:2000]}")
+            detail = error_body(err, req)
+            final = SystemExit(f"imagine: {provider} {err.code} for {model_id}: {detail}")
             if err.code not in TRANSIENT_CODES or attempt == attempts:
                 raise final from err
             delay = BACKOFF_BASE * 2 ** (attempt - 1) + _jitter()
@@ -74,7 +74,7 @@ def fetch(
                 http.client.HTTPException) as err:
             if attempt == attempts:
                 raise SystemExit(
-                    f"imagine: {provider} connection error for {model_id}: {describe(err)}"
+                    f"imagine: {provider} connection error for {model_id}: {describe(err, req)}"
                 ) from err
             delay = BACKOFF_BASE * 2 ** (attempt - 1) + _jitter()
             reason = "connection error"

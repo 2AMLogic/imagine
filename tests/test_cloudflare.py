@@ -240,4 +240,27 @@ def test_check_reports_bad_status_line_instead_of_raising(monkeypatch):
 
 def test_check_reports_non_json_reply(monkeypatch):
     _capture(monkeypatch, FakeResp(HTML, "text/html"))
-    assert cloudflare.check("SECRET_TOKEN", "a") == f"non-JSON reply (text/html): {HTML_ON_ONE_LINE}"
+    assert cloudflare.check("SECRET_TOKEN", "a") == f"non-JSON reply (content type text/html): {HTML_ON_ONE_LINE}"
+
+
+SYNTHETIC_TOKEN = "SYNTHETIC_TOKEN_0123456789"
+
+
+def test_echoed_token_is_redacted(monkeypatch):
+    echo = f"<html>Authorization: Bearer {SYNTHETIC_TOKEN}</html>".encode()
+    _capture(monkeypatch, FakeResp(echo, "text/html"))
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("m", "x", SYNTHETIC_TOKEN, "a")
+    assert "Bearer [redacted]" in str(exc.value)
+    assert SYNTHETIC_TOKEN not in str(exc.value)
+
+
+def test_check_redacts_echoed_token(monkeypatch):
+    raw = json.dumps({"success": False, "errors": [SYNTHETIC_TOKEN]}).encode()
+    _capture(monkeypatch, FakeResp(raw, "application/json"))
+    assert cloudflare.check(SYNTHETIC_TOKEN, "a") == '["[redacted]"]'
+
+
+def test_check_reports_non_object_json(monkeypatch):
+    _capture(monkeypatch, FakeResp(b"[]", "application/json"))
+    assert cloudflare.check("t", "a").startswith("JSON that is not an object reply ")

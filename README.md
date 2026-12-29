@@ -117,7 +117,7 @@ Each image is written, with its sidecar, as soon as its provider call returns, s
 
 ## Errors and retries
 
-Every failure is one `imagine: …` line on stderr and a nonzero exit code. Transient failures — a 429 or 5xx reply, or a connection that fails or drops before the reply is fully read — are retried with backoff, three attempts in all (`--no-retry` or `IMAGINE_NO_RETRY=1` makes it one). A reply that arrives intact but cannot be used — not a JSON object, such as a proxy's HTML error page, or image data that is not valid base64 — is reported with the provider, the model, the content type and a short excerpt of the body, and is not retried, because the image may already have been billed.
+Every failure is one `imagine: …` line on stderr and a nonzero exit code. Transient failures — a 429, 500, 502, 503 or 504 reply, or a connection that fails or drops before the reply is fully read — are retried with backoff, three attempts in all (`--no-retry` or `IMAGINE_NO_RETRY=1` makes it one). A successful reply that arrives intact but cannot be used is not retried, because the image may already have been billed. If it is not a JSON object, such as a proxy's HTML error page, the message gives the provider, the model, the content type and a short excerpt of the body; if its image data is not valid base64, the message gives the provider, the model and the decoder's reason. The request's API key or token is replaced with `[redacted]` wherever a reply echoes it.
 
 ## Claude Code skills
 
