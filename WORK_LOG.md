@@ -4,6 +4,11 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #108**: Respect EXIF orientation when fitting photos
+- **Issue #106** (closed): Respect photo orientation when fit resizes an image
+
 ### 2026-12-25
 
 - **PR #102**: fix: keep the images already written when a later --n call fails
