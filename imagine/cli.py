@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -100,6 +102,41 @@ def _write_sidecar(image: Path, record: dict) -> None:
     _sidecar_path(image).write_text(json.dumps(record, indent=2) + "\n")
 
 
+def _check_writable(image: Path) -> None:
+    """Exit if image or its sidecar cannot be written; changes nothing on disk."""
+    for path in (image, _sidecar_path(image)):
+        try:
+            try:
+                # No O_CREAT or O_TRUNC: an existing file is left exactly as it is.
+                os.close(os.open(path, os.O_WRONLY))
+            except FileNotFoundError:
+                if os.path.islink(path):
+                    # A write follows the link, and mkdir will not create its far side.
+                    folder = Path(os.path.realpath(path)).parent
+                else:
+                    # mkdir creates what is missing below the nearest existing folder.
+                    folder = path.parent
+                    while not os.path.lexists(folder):
+                        folder = folder.parent
+                with tempfile.TemporaryFile(dir=folder):
+                    pass
+        except OSError as exc:
+            raise SystemExit(f"imagine: cannot write {path}: {exc.strerror}") from None
+
+
+def _rescue(data: bytes, ext: str, record: dict) -> str:
+    """Save a paid-for image whose own path failed; return what to tell the user."""
+    try:
+        # mkdtemp makes a folder only this user can read.
+        path = Path(tempfile.mkdtemp(prefix="imagine-")) / f"image{ext}"
+        path.write_bytes(data)
+    except OSError as exc:
+        return f"saving it to a temporary folder also failed ({exc}); the image is lost"
+    with contextlib.suppress(OSError):
+        _write_sidecar(path, record)
+    return f"image saved to {path}"
+
+
 def _size_args(size: str | None) -> tuple[str | None, int | None, int | None]:
     """Split --size into (gemini imageSize, cloudflare width, height)."""
     if not size:
@@ -189,20 +226,20 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
     for note in _applicability_notes(model, args, image_size, width, params):
         print(f"imagine: note: {note}", file=sys.stderr)
 
+    base = _out_base(args.out, prompt)
+    if os.path.isdir(base):
+        raise SystemExit(f"imagine: cannot write {base}: it is a directory; give a file name")
+    # The names known before the call. A corrected or extra name can still fail
+    # later, and _write rescues the image then.
+    for name in [base] if args.n == 1 else [_numbered(base, i + 1) for i in range(args.n)]:
+        _check_writable(name)
+
     records: list[dict] = []
+    failed: list[Path] = []
 
     def _write(data: bytes, requested: Path) -> None:
         fmt = _sniff_format(data)
         path = _actual_path(requested, fmt)
-        # Before looking for a free name: "new/../a.jpg" only resolves once "new" exists.
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path != requested:
-            # Nobody asked for this name, so never replace what is already there.
-            corrected, path = path, _free_path(path)
-            taken = f" ({corrected} is taken)" if path != corrected else ""
-            print(f"imagine: provider returned {fmt.upper()}; wrote {path}{taken}",
-                  file=sys.stderr)
-        path.write_bytes(data)
         record = {
             "tool": f"imagine {__version__}",
             "provider": model.provider,
@@ -218,12 +255,27 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
             "sha256": hashlib.sha256(data).hexdigest(),
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        _write_sidecar(path, record)
+        try:
+            # Before looking for a free name: "new/../a.jpg" only resolves once "new" exists.
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path != requested:
+                # Nobody asked for this name, so never replace what is already there.
+                corrected, path = path, _free_path(path)
+                taken = f" ({corrected} is taken)" if path != corrected else ""
+            path.write_bytes(data)
+            _write_sidecar(path, record)
+        except OSError as exc:
+            failed.append(path)
+            saved = _rescue(data, _FORMATS[fmt][0] if fmt != "unknown" else "", record)
+            print(f"imagine: cannot write {path}: {exc}; {saved}", file=sys.stderr)
+            return
+        if path != requested:
+            print(f"imagine: provider returned {fmt.upper()}; wrote {path}{taken}",
+                  file=sys.stderr)
         records.append({"path": str(path), **record})
         if not args.json:
             print(path)
 
-    base = None
     try:
         for _ in range(args.n):
             if model.provider == "gemini":
@@ -245,11 +297,12 @@ def _generate(args: argparse.Namespace, prompt: str, refs: list[Path]) -> int:
                     width=width, height=height, params=params,
                     body_format=model.body_format, retry=not args.no_retry,
                 )
-            if base is None:
-                base = _out_base(args.out, prompt)
             single = args.n == 1 and len(images) == 1
             for data in images:
-                _write(data, base if single else _numbered(base, len(records) + 1))
+                index = len(records) + len(failed) + 1
+                _write(data, base if single else _numbered(base, index))
+            if failed:
+                raise SystemExit(1)  # do not pay for more images that cannot be written
     except (SystemExit, Exception):
         if not records:
             raise
