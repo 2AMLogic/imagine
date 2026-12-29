@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import mimetypes
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from ._response import (
+    BadReply,
+    decode_image,
+    describe,
+    error_body,
+    load_json,
+    parse_object,
+    reply_excerpt,
+)
 from ._retry import fetch
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -27,24 +37,30 @@ def _inline_part(path: Path) -> dict:
     return {"inlineData": {"mimeType": mime, "data": data}}
 
 
-def _request(model_id: str, api_key: str, body: dict, retry: bool = True) -> dict:
-    req = urllib.request.Request(
+def _build_request(model_id: str, api_key: str, body: dict) -> urllib.request.Request:
+    return urllib.request.Request(
         API.format(model=model_id),
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    raw, _ = fetch(req, 300, provider="gemini", model_id=model_id, retry=retry)
-    return json.loads(raw)
 
 
-def _extract_images(response: dict) -> list[bytes]:
+def _request(model_id: str, api_key: str, body: dict, retry: bool = True) -> dict:
+    req = _build_request(model_id, api_key, body)
+    raw, content_type = fetch(req, 300, provider="gemini", model_id=model_id, retry=retry)
+    return load_json(raw, content_type, req, provider="gemini", model_id=model_id)
+
+
+def _extract_images(response: dict, model_id: str) -> list[bytes]:
     images: list[bytes] = []
     for candidate in response.get("candidates", []):
         for part in candidate.get("content", {}).get("parts", []):
             inline = part.get("inlineData") or part.get("inline_data")
-            if inline and inline.get("data"):
-                images.append(base64.b64decode(inline["data"]))
+            # A present but empty or null field is a bad image, not a missing one:
+            # validate it here rather than pay for the fallback request.
+            if inline and "data" in inline:
+                images.append(decode_image(inline["data"], provider="gemini", model_id=model_id))
     return images
 
 
@@ -74,16 +90,17 @@ def generate(
         "generationConfig": generation_config,
     }
     response = _request(model_id, api_key, body, retry)
-    images = _extract_images(response)
+    images = _extract_images(response, model_id)
     if not images:
         # Some model versions want TEXT alongside IMAGE; retry once.
         body["generationConfig"]["responseModalities"] = ["TEXT", "IMAGE"]
         response = _request(model_id, api_key, body, retry)
-        images = _extract_images(response)
+        images = _extract_images(response, model_id)
     if not images:
         feedback = response.get("promptFeedback") or response.get("candidates")
         raise SystemExit(
-            f"imagine: gemini returned no image for {model_id}: {json.dumps(feedback)[:2000]}"
+            f"imagine: gemini returned no image for {model_id}: "
+            f"{reply_excerpt(json.dumps(feedback), _build_request(model_id, api_key, body), 2000)}"
         )
     return images
 
@@ -93,9 +110,13 @@ def check(api_key: str, model_id: str) -> str | None:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}"
     req = urllib.request.Request(url, headers={"x-goog-api-key": api_key})
     try:
-        with urllib.request.urlopen(req, timeout=30):
-            return None
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw, content_type = resp.read(), resp.headers.get("Content-Type", "")
+        parse_object(raw, content_type, req)
     except urllib.error.HTTPError as err:
-        return f"HTTP {err.code}: {err.read().decode('utf-8', 'replace')[:300]}"
-    except OSError as err:
-        return str(err)
+        return f"HTTP {err.code}: {error_body(err, req, 300)}"
+    except (OSError, http.client.HTTPException) as err:
+        return describe(err, req)
+    except BadReply as bad:
+        return str(bad)
+    return None

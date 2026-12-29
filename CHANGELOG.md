@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Fix:** a connection that drops partway through a provider reply, or a
+  proxy that answers with something other than an HTTP status line, now ends
+  in a one-line `imagine: <provider> connection error for <model>: …` message
+  instead of a Python traceback. These are retried like the other connection
+  errors (three attempts; one with `--no-retry` or `IMAGINE_NO_RETRY`), as are
+  429, 500, 502, 503 and 504 replies. A 2xx reply that is not a JSON object,
+  such as a proxy's HTML error page, now gives one line naming the provider,
+  the model, the content type and a short excerpt of the body. Image data that
+  is not valid base64 (including an empty or null field) gives one line naming
+  the provider, the model and the decoder's reason. Neither is retried, since
+  the image may already have been billed. Image data
+  must now be valid base64 (whitespace is ignored): characters outside the
+  alphabet used to be dropped silently, and the result written as an image.
+  `doctor` reports an unusable reply instead of crashing or printing `OK`. The
+  request's API key or token is replaced with `[redacted]` wherever a reply
+  echoes it, and HTTP error bodies are shown on one line.
 - **Fix (behaviour change):** `gen` / `edit` check the output path before
   calling the provider. A `-o` that names a directory, sits in a folder that
   cannot be written or created, or would overwrite a read-only image or

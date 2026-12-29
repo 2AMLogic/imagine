@@ -1,6 +1,7 @@
 """Cloudflare provider tests. Mocked urlopen + fixtures only; never a live call."""
 
 import base64
+import http.client
 import io
 import json
 import urllib.error
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from imagine.providers import cloudflare, resolve
+from imagine.providers import _retry, cloudflare, resolve
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -26,10 +27,11 @@ class FakeResp(io.BytesIO):
 
 
 def _capture(monkeypatch, resp=None, error=None):
-    seen = {}
+    seen = {"calls": 0}
 
     def fake_urlopen(req, timeout=None):
         seen["req"] = req
+        seen["calls"] += 1
         if error:
             raise error
         return resp
@@ -160,3 +162,105 @@ def test_400_surfaces_model_id_and_provider_message(monkeypatch):
     msg = str(exc.value)
     assert "cloudflare 400" in msg and "@cf/black-forest-labs/flux-2-dev" in msg
     assert "required properties at '/' are 'multipart'" in msg
+
+
+HTML = (b"<html>\r\n  <head><title>502 Bad Gateway</title></head>\n"
+        b"  <body><center>nginx</center></body>\r\n</html>\n")
+HTML_ON_ONE_LINE = ("<html> <head><title>502 Bad Gateway</title></head> "
+                    "<body><center>nginx</center></body> </html>")
+
+
+@pytest.mark.parametrize("body_format", ["json", "multipart"])
+def test_html_reply_is_one_line_error_and_not_retried(monkeypatch, body_format):
+    seen = _capture(monkeypatch, FakeResp(HTML, "text/html; charset=utf-8"))
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("@cf/black-forest-labs/flux-2-dev", "x", "SECRET_TOKEN", "a",
+                            body_format=body_format)
+    msg = str(exc.value)
+    assert msg == ("imagine: cloudflare returned non-JSON for @cf/black-forest-labs/flux-2-dev "
+                   f"(content type text/html; charset=utf-8): {HTML_ON_ONE_LINE}")
+    assert seen["calls"] == 1
+    assert "SECRET_TOKEN" not in msg and "\n" not in msg
+
+
+def test_json_that_is_not_an_object_is_one_line_error(monkeypatch):
+    seen = _capture(monkeypatch, FakeResp(b"[]", "application/json"))
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("@cf/example/json-model", "x", "SECRET_TOKEN", "a")
+    assert str(exc.value) == ("imagine: cloudflare returned JSON that is not an object for "
+                              "@cf/example/json-model (content type application/json): []")
+    assert seen["calls"] == 1
+
+
+@pytest.mark.parametrize("image", ["not base64!", "@@@", "data:image/png;base64"])
+def test_bad_base64_image_is_one_line_error(monkeypatch, image):
+    seen = _capture(monkeypatch, FakeResp(json.dumps({"result": {"image": image}}).encode(),
+                                          "application/json"))
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("@cf/example/json-model", "x", "SECRET_TOKEN", "a")
+    msg = str(exc.value)
+    assert msg.startswith("imagine: cloudflare returned image data that is not valid base64 "
+                          "for @cf/example/json-model: ")
+    assert seen["calls"] == 1
+    assert "SECRET_TOKEN" not in msg and "\n" not in msg
+
+
+def test_bad_base64_in_images_list_is_one_line_error(monkeypatch):
+    raw = json.dumps({"result": {"images": [_b64(b"ok"), "not base64!"]}}).encode()
+    seen = _capture(monkeypatch, FakeResp(raw, "application/json"))
+    with pytest.raises(SystemExit, match="not valid base64 for @cf/example/json-model"):
+        cloudflare.generate("@cf/example/json-model", "x", "t", "a")
+    assert seen["calls"] == 1
+
+
+def test_data_uri_with_whitespace_still_decodes(monkeypatch):
+    raw = json.dumps({"result": {"image": "data:image/png;base64, aW1h\nZ2UtYnl0ZXM="}}).encode()
+    _capture(monkeypatch, FakeResp(raw, "application/json"))
+    assert cloudflare.generate("m", "x", "t", "a") == [b"image-bytes"]
+
+
+@pytest.mark.parametrize("err", [
+    http.client.BadStatusLine("<html>\r\n"),
+    http.client.IncompleteRead(b"partial", 10),
+])
+def test_http_exception_exhausted_is_connection_error(monkeypatch, err):
+    monkeypatch.setattr(_retry, "_sleep", lambda _delay: None)
+    seen = _capture(monkeypatch, error=err)
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("@cf/example/json-model", "x", "t", "a")
+    assert str(exc.value).startswith("imagine: cloudflare connection error for @cf/example/json-model: ")
+    assert type(err).__name__ in str(exc.value)
+    assert seen["calls"] == 3
+
+
+def test_check_reports_bad_status_line_instead_of_raising(monkeypatch):
+    _capture(monkeypatch, error=http.client.BadStatusLine("junk\r\n"))
+    assert cloudflare.check("t", "a") == "BadStatusLine('junk\\r\\n')"
+
+
+def test_check_reports_non_json_reply(monkeypatch):
+    _capture(monkeypatch, FakeResp(HTML, "text/html"))
+    assert cloudflare.check("SECRET_TOKEN", "a") == f"non-JSON reply (content type text/html): {HTML_ON_ONE_LINE}"
+
+
+SYNTHETIC_TOKEN = "SYNTHETIC_TOKEN_0123456789"
+
+
+def test_echoed_token_is_redacted(monkeypatch):
+    echo = f"<html>Authorization: Bearer {SYNTHETIC_TOKEN}</html>".encode()
+    _capture(monkeypatch, FakeResp(echo, "text/html"))
+    with pytest.raises(SystemExit) as exc:
+        cloudflare.generate("m", "x", SYNTHETIC_TOKEN, "a")
+    assert "Bearer [redacted]" in str(exc.value)
+    assert SYNTHETIC_TOKEN not in str(exc.value)
+
+
+def test_check_redacts_echoed_token(monkeypatch):
+    raw = json.dumps({"success": False, "errors": [SYNTHETIC_TOKEN]}).encode()
+    _capture(monkeypatch, FakeResp(raw, "application/json"))
+    assert cloudflare.check(SYNTHETIC_TOKEN, "a") == '["[redacted]"]'
+
+
+def test_check_reports_non_object_json(monkeypatch):
+    _capture(monkeypatch, FakeResp(b"[]", "application/json"))
+    assert cloudflare.check("t", "a").startswith("JSON that is not an object reply ")
