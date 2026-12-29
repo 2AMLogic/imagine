@@ -68,7 +68,8 @@ def fit(
 ) -> Path:
     """Resize `src` to `size` (WxH) and/or compress under `max_kb`, into `dest`.
 
-    mode "contain" letterboxes (onto transparency for .png/.webp/.avif/
+    Fit uses the upright pixels indicated by the source EXIF orientation.
+    Mode "contain" letterboxes (onto transparency for .png/.webp/.avif/
     .tif/.tiff; white for the rest — including .gif, whose binary
     transparency would fringe on an anti-aliased resize — flattened with
     `-alpha remove` so any transparency the source carries composites
@@ -136,7 +137,7 @@ def _render(
     The file names keep `dest`'s extension: `magick` picks the format from it.
     """
     full = work / f"full{dest.suffix}"
-    cmd = ["magick", str(src)]
+    cmd = ["magick", str(src), "-auto-orient"]
     if geometry is not None:
         if mode == "cover":
             cmd += ["-resize", f"{geometry}^", "-gravity", "center", "-extent", geometry]
