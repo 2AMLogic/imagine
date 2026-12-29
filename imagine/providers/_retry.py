@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import http.client
 import os
 import random
 import sys
 import time
 import urllib.error
 import urllib.request
+
+from ._response import describe, error_body
 
 MAX_ATTEMPTS = 3
 BACKOFF_BASE = 1.0  # seconds; 1s, 2s between the three attempts
@@ -44,9 +47,10 @@ def fetch(
 ) -> tuple[bytes, str]:
     """POST/GET `req`, returning (body, content_type).
 
-    Transient failures are retried up to MAX_ATTEMPTS total. Everything else, and
-    the final failure, raises SystemExit with the `imagine: <provider> <code> for
-    <model>: ...` message.
+    Transient failures are retried up to MAX_ATTEMPTS total: 5xx/429 replies,
+    and connections that fail or drop before the reply is fully read. Everything
+    else, and the final failure, raises SystemExit with the `imagine: <provider>
+    <code> for <model>: ...` message.
     """
     attempts = MAX_ATTEMPTS if retry and not retry_disabled() else 1
     for attempt in range(1, attempts + 1):
@@ -54,7 +58,7 @@ def fetch(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.read(), resp.headers.get("Content-Type", "")
         except urllib.error.HTTPError as err:
-            detail = err.read().decode("utf-8", "replace")
+            detail = error_body(err)
             final = SystemExit(f"imagine: {provider} {err.code} for {model_id}: {detail[:2000]}")
             if err.code not in TRANSIENT_CODES or attempt == attempts:
                 raise final from err
@@ -66,10 +70,11 @@ def fetch(
                         raise final from err
                     delay = advised
             reason = str(err.code)
-        except (urllib.error.URLError, ConnectionError, TimeoutError) as err:
+        except (urllib.error.URLError, ConnectionError, TimeoutError,
+                http.client.HTTPException) as err:
             if attempt == attempts:
                 raise SystemExit(
-                    f"imagine: {provider} connection error for {model_id}: {err}"
+                    f"imagine: {provider} connection error for {model_id}: {describe(err)}"
                 ) from err
             delay = BACKOFF_BASE * 2 ** (attempt - 1) + _jitter()
             reason = "connection error"

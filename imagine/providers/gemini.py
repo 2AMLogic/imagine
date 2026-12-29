@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import mimetypes
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from ._response import decode_image, describe, error_body, load_json
 from ._retry import fetch
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -34,17 +36,17 @@ def _request(model_id: str, api_key: str, body: dict, retry: bool = True) -> dic
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    raw, _ = fetch(req, 300, provider="gemini", model_id=model_id, retry=retry)
-    return json.loads(raw)
+    raw, content_type = fetch(req, 300, provider="gemini", model_id=model_id, retry=retry)
+    return load_json(raw, content_type, provider="gemini", model_id=model_id)
 
 
-def _extract_images(response: dict) -> list[bytes]:
+def _extract_images(response: dict, model_id: str) -> list[bytes]:
     images: list[bytes] = []
     for candidate in response.get("candidates", []):
         for part in candidate.get("content", {}).get("parts", []):
             inline = part.get("inlineData") or part.get("inline_data")
             if inline and inline.get("data"):
-                images.append(base64.b64decode(inline["data"]))
+                images.append(decode_image(inline["data"], provider="gemini", model_id=model_id))
     return images
 
 
@@ -74,12 +76,12 @@ def generate(
         "generationConfig": generation_config,
     }
     response = _request(model_id, api_key, body, retry)
-    images = _extract_images(response)
+    images = _extract_images(response, model_id)
     if not images:
         # Some model versions want TEXT alongside IMAGE; retry once.
         body["generationConfig"]["responseModalities"] = ["TEXT", "IMAGE"]
         response = _request(model_id, api_key, body, retry)
-        images = _extract_images(response)
+        images = _extract_images(response, model_id)
     if not images:
         feedback = response.get("promptFeedback") or response.get("candidates")
         raise SystemExit(
@@ -96,6 +98,6 @@ def check(api_key: str, model_id: str) -> str | None:
         with urllib.request.urlopen(req, timeout=30):
             return None
     except urllib.error.HTTPError as err:
-        return f"HTTP {err.code}: {err.read().decode('utf-8', 'replace')[:300]}"
-    except OSError as err:
-        return str(err)
+        return f"HTTP {err.code}: {error_body(err)[:300]}"
+    except (OSError, http.client.HTTPException) as err:
+        return describe(err)

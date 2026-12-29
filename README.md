@@ -115,6 +115,10 @@ Each image is written, with its sidecar, as soon as its provider call returns, s
 | `model` | any JSON value | the source's `model` |
 | `alias` | any JSON value | the source's `alias` |
 
+## Errors and retries
+
+Every failure is one `imagine: …` line on stderr and a nonzero exit code. Transient failures — a 429 or 5xx reply, or a connection that fails or drops before the reply is fully read — are retried with backoff, three attempts in all (`--no-retry` or `IMAGINE_NO_RETRY=1` makes it one). A reply that arrives intact but cannot be used — not a JSON object, such as a proxy's HTML error page, or image data that is not valid base64 — is reported with the provider, the model, the content type and a short excerpt of the body, and is not retried, because the image may already have been billed.
+
 ## Claude Code skills
 
 ```bash

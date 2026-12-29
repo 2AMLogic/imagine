@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 
+from ._response import body_excerpt, decode_image, describe, error_body, load_json
 from ._retry import fetch
 
 API = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}"
-
-
-def _decode_b64_maybe_data_uri(value: str) -> bytes:
-    if value.startswith("data:"):
-        value = value.split(",", 1)[1]
-    return base64.b64decode(value)
 
 
 def build_json_body(
@@ -110,13 +106,14 @@ def generate(
     if content_type.startswith("image/"):
         return [raw]
 
-    body = json.loads(raw)
+    body = load_json(raw, content_type, provider="cloudflare", model_id=model_id)
     result = body.get("result") or {}
     if isinstance(result, dict):
         if result.get("image"):
-            return [_decode_b64_maybe_data_uri(result["image"])]
+            return [decode_image(result["image"], provider="cloudflare", model_id=model_id)]
         if result.get("images"):
-            return [_decode_b64_maybe_data_uri(img) for img in result["images"]]
+            return [decode_image(img, provider="cloudflare", model_id=model_id)
+                    for img in result["images"]]
     raise SystemExit(
         f"imagine: unrecognized cloudflare response shape for {model_id}: "
         f"{json.dumps(body)[:2000]}"
@@ -132,9 +129,13 @@ def check(token: str, account_id: str) -> str | None:
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            body = json.load(resp)
-        return None if body.get("success") else json.dumps(body.get("errors"))[:300]
+            raw, content_type = resp.read(), resp.headers.get("Content-Type", "")
     except urllib.error.HTTPError as err:
-        return f"HTTP {err.code}: {err.read().decode('utf-8', 'replace')[:300]}"
-    except OSError as err:
-        return str(err)
+        return f"HTTP {err.code}: {error_body(err)[:300]}"
+    except (OSError, http.client.HTTPException) as err:
+        return describe(err)
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return f"non-JSON reply ({content_type}): {body_excerpt(raw)}"
+    return None if body.get("success") else json.dumps(body.get("errors"))[:300]
