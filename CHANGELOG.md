@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Fix (behaviour change):** `gen` / `edit` check the output path before
+  calling the provider. A `-o` that names a directory, sits in a folder that
+  cannot be written or created, or would overwrite a read-only image or
+  sidecar is now refused with an `imagine: cannot write …` message and nothing
+  is billed. These used to fail with a traceback after the paid call, losing
+  the image. `-o d` where `d` is a directory used to write `d.png` beside it,
+  and `-o d.png --n 2` where `d.png` is a directory used to write `d-1.png`
+  and `d-2.png`; both are now refused. If a write still fails after the image
+  arrives, the image and sidecar are saved in a private temporary folder, its
+  path is printed on stderr, and the exit code is nonzero.
 - **Behaviour change:** `gen` / `edit` now write each image and its sidecar as
   soon as its provider call returns, instead of after every call of an `--n`
   batch has succeeded. A call failing partway through a batch used to throw

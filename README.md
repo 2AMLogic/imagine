@@ -51,6 +51,10 @@ Every image `imagine` writes is half of a pair: next to it sits a JSON sidecar r
 
 Always take the written path from stdout or `--json`.
 
+**Paths that cannot be written (`gen` / `edit`).** The output path is checked before the provider is called, so nothing is billed for a run that is refused. The command exits nonzero with an `imagine: cannot write …` message when `-o` names a directory (with or without an extension), when the folder cannot be written or created, or when an existing image or `.json` sidecar cannot be written. With `--n` above 1 the numbered names are checked. The check creates no folder and leaves no file behind.
+
+The check cannot foresee everything: the final name can depend on the returned bytes, and a disk can fill or a path can change during the call. If writing the image or its sidecar then fails, `imagine` saves the pair in a new temporary folder that only you can read, prints that path on stderr, and exits nonzero (if that save fails too, it says the image is lost). The saved image is not listed on stdout. Images from the same provider response are still written or saved, no further calls are made, and earlier images of an `--n` batch are reported as usual. A failed write can leave a partial file, or an image without its sidecar, at the requested path.
+
 ### `gen` / `edit` sidecar (`<image>.json`)
 
 | Key | Type | Value |
