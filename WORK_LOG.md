@@ -7,7 +7,11 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 ### 2026-12-29
 
 - **PR #108**: Respect EXIF orientation when fitting photos
+- **PR #113**: fix: report a cut-off or non-JSON provider reply instead of a traceback
+- **PR #112**: fix: check the output path is writable before paying for an image
 - **Issue #106** (closed): Respect photo orientation when fit resizes an image
+- **Issue #111** (closed): Handle a cut-off or non-JSON provider reply instead of ending in a traceback
+- **Issue #110** (closed): Check that the output path is writable before paying for an image
 
 ### 2026-12-25
 
