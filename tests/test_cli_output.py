@@ -109,12 +109,6 @@ def test_n_naming_uses_per_image_extension(run, tmp_path, capsys):
 
 # --- params provenance (issue #19) ---
 
-# The sidecar key set before `params` was added; `params` must be additive.
-BASE_RECORD_KEYS = {
-    "tool", "provider", "model", "alias", "prompt", "refs", "aspect_ratio",
-    "size", "format", "mime", "sha256", "created",
-}
-
 
 def _sidecar(tmp_path, name="out.png"):
     return json.loads((tmp_path / f"{name}.json").read_text())
@@ -216,11 +210,6 @@ def test_edit_json_stdout_parse(tmp_path, capsys, monkeypatch):
     assert records[0]["path"] == str(tmp_path / "out.png")
 
 
-def test_existing_sidecar_fields_unchanged(run, tmp_path):
-    run(tmp_path / "out.png", [PNG])
-    assert set(_sidecar(tmp_path)) == BASE_RECORD_KEYS | {"params"}
-
-
 def test_params_nested_json_values_round_trip(run, tmp_path):
     run(tmp_path / "out.png", [PNG], param=['opts={"a":1}', "sizes=[1,2]"])
     meta = _sidecar(tmp_path)
@@ -251,11 +240,6 @@ def test_params_identical_across_n(run, tmp_path):
 
 # --- fit provenance sidecar (issue #21) ---
 
-FIT_RECORD_KEYS = {
-    "tool", "operation", "size", "max_kb", "mode", "source", "source_sha256",
-    "sha256", "created", "source_record",
-}
-
 
 def test_fit_sidecar_fields_with_source_sidecar(fit_calls, fitted_png, tmp_path):
     import hashlib
@@ -270,7 +254,6 @@ def test_fit_sidecar_fields_with_source_sidecar(fit_calls, fitted_png, tmp_path)
     assert cli.main(["fit", str(src), "--size", "320x132",
                      "--max-kb", "30", "--mode", "contain"]) == 0
     meta = json.loads((tmp_path / "photo-fit.png.json").read_text())
-    assert set(meta) == FIT_RECORD_KEYS
     assert meta["tool"].startswith("imagine ")
     assert meta["operation"] == "fit"
     assert meta["size"] == "320x132"
@@ -406,7 +389,6 @@ def test_fit_in_place_source_sha256_is_prefit_bytes(fit_calls, fitted_png, tmp_p
     assert meta["source_sha256"] == hashlib.sha256(PNG).hexdigest()
     assert meta["source_sha256"] != hashlib.sha256(fitted_png).hexdigest()
     assert meta["sha256"] == hashlib.sha256(fitted_png).hexdigest()
-    assert set(meta) == FIT_RECORD_KEYS
     assert meta["source_record"] == {
         "prompt": "a tiny red dot", "provider": "gemini",
         "model": "gemini-2.5-flash-image", "alias": "nano-banana",
@@ -541,8 +523,10 @@ def test_later_call_failure_json_stdout_is_one_array_of_the_written_records(run,
         run(tmp_path / "out.png", _per_call([_png(1)], [_png(2)], _quota_error()), n=4, json_out=True)
     cap = capsys.readouterr()
     records = json.loads(cap.out)
-    assert [r["path"] for r in records] == [str(tmp_path / "out-1.png"), str(tmp_path / "out-2.png")]
-    assert set(records[0]) == BASE_RECORD_KEYS | {"params", "path"}
+    paths = [tmp_path / "out-1.png", tmp_path / "out-2.png"]
+    assert [r["path"] for r in records] == [str(path) for path in paths]
+    for record, path in zip(records, paths):
+        assert record == {**_sidecar(tmp_path, path.name), "path": str(path)}
     assert cap.err == "imagine: 2 of 4 images written\n"
 
 

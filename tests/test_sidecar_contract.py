@@ -95,11 +95,15 @@ def test_gen_edit_json_record_keys_match_readme(offline_gemini, tmp_path, capsys
     assert set(records[0]) == documented
 
 
-def test_fit_sidecar_keys_match_readme_with_source_sidecar(fit_calls, offline_gemini, tmp_path):
-    assert cli.main(["gen", "tiny red dot", "--out", str(tmp_path / "owl.png")]) == 0
-    assert cli.main(["fit", str(tmp_path / "owl.png"), "--size", "320x132",
+@pytest.mark.parametrize("dest_name", ["owl-fit.png", "owl.png"], ids=["separate", "in-place"])
+def test_fit_sidecar_keys_match_readme_with_source_sidecar(
+        fit_calls, offline_gemini, tmp_path, dest_name):
+    src = tmp_path / "owl.png"
+    dest = tmp_path / dest_name
+    assert cli.main(["gen", "tiny red dot", "--out", str(src)]) == 0
+    assert cli.main(["fit", str(src), "--out", str(dest), "--size", "320x132",
                      "--max-kb", "30", "--mode", "cover"]) == 0
-    sidecar = json.loads((tmp_path / "owl-fit.png.json").read_text())
+    sidecar = json.loads((tmp_path / f"{dest_name}.json").read_text())
     assert set(sidecar) == set(_documented(FIT_SIDECAR))
     assert set(sidecar["source_record"]) == set(_documented(SOURCE_RECORD))
 
