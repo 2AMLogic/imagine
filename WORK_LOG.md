@@ -4,6 +4,11 @@ Chronological record of merged PRs and closed issues, maintained by the Guide ro
 
 ## Entries
 
+### 2026-12-30
+
+- **PR #115**: Use the README contract for CLI sidecar schema checks
+- **Issue #107** (closed): Remove duplicate schema lists from CLI output tests
+
 ### 2026-12-29
 
 - **PR #108**: Respect EXIF orientation when fitting photos
